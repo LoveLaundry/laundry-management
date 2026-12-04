@@ -10,6 +10,7 @@ from ..database.main_db import (
     expenses_collection,
     expense_categories_collection,
     expense_templates_collection,
+    employees_collection,
 )
 from ..models import (
     ExpenseCreate,
@@ -173,6 +174,19 @@ async def create_expense(
     if payload.amount <= 0:
         raise BadRequestError("Amount must be greater than zero")
     laundry_id = resolve_laundry_id(current_user)
+    # Tenant isolation: a "taken by" employee must belong to THIS laundry.
+    taken_by_employee_id = (payload.taken_by_employee_id or "").strip() or None
+    taken_by_employee_name = (payload.taken_by_employee_name or "").strip() or None
+    if taken_by_employee_id:
+        if not ObjectId.is_valid(taken_by_employee_id):
+            raise BadRequestError("Invalid employee")
+        emp = await employees_collection().find_one({"_id": ObjectId(taken_by_employee_id)})
+        if not emp:
+            raise BadRequestError("Employee not found in this laundry")
+        # Tenant isolation (fail-closed 404, same rule as employees endpoints)
+        assert_same_laundry(emp, laundry_id, "Employee")
+        # trust server-side name, not client-supplied label
+        taken_by_employee_name = (emp.get("name") or emp.get("full_name") or taken_by_employee_name)
     category_name = await _resolve_category_name(payload.category_id, payload.category_name, laundry_id)
     client_name = (payload.client_name or "").strip() or None
     # A shop allocation without a shop is meaningless; fall back to SHARED
@@ -193,8 +207,8 @@ async def create_expense(
         "laundry_id": laundry_id,
         # Fuel expenses (additive, optional); laundry scoping unchanged.
         "expense_kind": payload.expense_kind,
-        "taken_by_employee_id": (payload.taken_by_employee_id or "").strip() or None,
-        "taken_by_employee_name": (payload.taken_by_employee_name or "").strip() or None,
+        "taken_by_employee_id": taken_by_employee_id,
+        "taken_by_employee_name": taken_by_employee_name,
         "fuel_type": (payload.fuel_type or "").strip() or None,
         "fuel_quantity": round(float(payload.fuel_quantity), 2) if payload.fuel_quantity is not None else None,
         "fuel_unit_price": round(float(payload.fuel_unit_price), 2) if payload.fuel_unit_price is not None else None,
@@ -232,6 +246,19 @@ async def create_expense_template(
     if not payload.name.strip():
         raise BadRequestError("Template name is required")
     laundry_id = resolve_laundry_id(current_user)
+    # Tenant isolation: a "taken by" employee must belong to THIS laundry.
+    taken_by_employee_id = (payload.taken_by_employee_id or "").strip() or None
+    taken_by_employee_name = (payload.taken_by_employee_name or "").strip() or None
+    if taken_by_employee_id:
+        if not ObjectId.is_valid(taken_by_employee_id):
+            raise BadRequestError("Invalid employee")
+        emp = await employees_collection().find_one({"_id": ObjectId(taken_by_employee_id)})
+        if not emp:
+            raise BadRequestError("Employee not found in this laundry")
+        # Tenant isolation (fail-closed 404, same rule as employees endpoints)
+        assert_same_laundry(emp, laundry_id, "Employee")
+        # trust server-side name, not client-supplied label
+        taken_by_employee_name = (emp.get("name") or emp.get("full_name") or taken_by_employee_name)
     category_name = await _resolve_category_name(payload.category_id, payload.category_name, laundry_id)
     now = datetime.now(timezone.utc)
     doc = {
