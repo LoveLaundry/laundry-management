@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 from typing import Optional
 
 from bson import ObjectId
@@ -191,6 +191,14 @@ async def create_expense(
         "client_name": client_name,
         "allocation": allocation,
         "laundry_id": laundry_id,
+        # Fuel expenses (additive, optional); laundry scoping unchanged.
+        "expense_kind": payload.expense_kind,
+        "taken_by_employee_id": (payload.taken_by_employee_id or "").strip() or None,
+        "taken_by_employee_name": (payload.taken_by_employee_name or "").strip() or None,
+        "fuel_type": (payload.fuel_type or "").strip() or None,
+        "fuel_quantity": round(float(payload.fuel_quantity), 2) if payload.fuel_quantity is not None else None,
+        "fuel_unit_price": round(float(payload.fuel_unit_price), 2) if payload.fuel_unit_price is not None else None,
+        "vehicle": (payload.vehicle or "").strip() or None,
         "created_at": datetime.now(timezone.utc),
         "updated_at": datetime.now(timezone.utc),
     }

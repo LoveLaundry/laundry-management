@@ -609,6 +609,14 @@ class ExpenseCreate(BaseModel):
     # SHOP attributes the expense to one hotel and requires its client name.
     client_name: Optional[str] = None
     allocation: Literal["SHOP", "SHARED"] = "SHARED"
+    # Fuel expenses (additive, optional). expense_kind GENERAL|FUEL.
+    expense_kind: Literal["GENERAL", "FUEL"] = "GENERAL"
+    taken_by_employee_id: Optional[str] = None
+    taken_by_employee_name: Optional[str] = None
+    fuel_type: Optional[str] = None
+    fuel_quantity: Optional[float] = None
+    fuel_unit_price: Optional[float] = None
+    vehicle: Optional[str] = None
 
 
 class ExpenseUpdate(BaseModel):
@@ -623,6 +631,13 @@ class ExpenseUpdate(BaseModel):
     notes: Optional[str] = None
     client_name: Optional[str] = None
     allocation: Optional[Literal["SHOP", "SHARED"]] = None
+    expense_kind: Optional[Literal["GENERAL", "FUEL"]] = None
+    taken_by_employee_id: Optional[str] = None
+    taken_by_employee_name: Optional[str] = None
+    fuel_type: Optional[str] = None
+    fuel_quantity: Optional[float] = None
+    fuel_unit_price: Optional[float] = None
+    vehicle: Optional[str] = None
 
 
 class ExpenseTemplateCreate(BaseModel):
