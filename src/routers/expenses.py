@@ -185,8 +185,12 @@ async def create_expense(
             raise BadRequestError("Employee not found in this laundry")
         # Tenant isolation (fail-closed 404, same rule as employees endpoints)
         assert_same_laundry(emp, laundry_id, "Employee")
-        # trust server-side name, not client-supplied label
-        taken_by_employee_name = (emp.get("name") or emp.get("full_name") or taken_by_employee_name)
+        # trust server-side name, not client-supplied label; employee names are encrypted at rest
+        try:
+            emp_name = (decrypt_dict(emp, ["name"]).get("name") or emp.get("full_name") or "").strip()
+        except (ValueError, KeyError):
+            emp_name = (emp.get("full_name") or "").strip()
+        taken_by_employee_name = emp_name or taken_by_employee_name
     category_name = await _resolve_category_name(payload.category_id, payload.category_name, laundry_id)
     client_name = (payload.client_name or "").strip() or None
     # A shop allocation without a shop is meaningless; fall back to SHARED
@@ -257,8 +261,12 @@ async def create_expense_template(
             raise BadRequestError("Employee not found in this laundry")
         # Tenant isolation (fail-closed 404, same rule as employees endpoints)
         assert_same_laundry(emp, laundry_id, "Employee")
-        # trust server-side name, not client-supplied label
-        taken_by_employee_name = (emp.get("name") or emp.get("full_name") or taken_by_employee_name)
+        # trust server-side name, not client-supplied label; employee names are encrypted at rest
+        try:
+            emp_name = (decrypt_dict(emp, ["name"]).get("name") or emp.get("full_name") or "").strip()
+        except (ValueError, KeyError):
+            emp_name = (emp.get("full_name") or "").strip()
+        taken_by_employee_name = emp_name or taken_by_employee_name
     category_name = await _resolve_category_name(payload.category_id, payload.category_name, laundry_id)
     now = datetime.now(timezone.utc)
     doc = {
