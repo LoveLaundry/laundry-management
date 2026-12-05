@@ -87,9 +87,18 @@ ALLOWED_ORIGINS = [
     "http://127.0.0.1:8820",
 ]
 
-origins = ALLOWED_ORIGINS if settings.cors_origins == ["*"] or not settings.cors_origins else settings.cors_origins
-apply_security(app, rate_limit=300, origins=origins)
+# CORS origin policy. `cors_origins == ["*"]` (default) means allow any origin
+# instead of collapsing to a finite allow-list — a browser then receives a
+# reflected `Access-Control-Allow-Origin`, fixing CORS errors for any frontend.
+# An explicit `cors_origins` list still restricts to those origins (+ known apps).
+if settings.cors_origins == ["*"] or not settings.cors_origins:
+    origins = ["*"]
+else:
+    origins = list(dict.fromkeys([*ALLOWED_ORIGINS, *settings.cors_origins]))
+# Add tenant middleware FIRST; apply_security adds CORS LAST so CORS is the
+# outermost middleware and always wraps preflight + error responses.
 app.add_middleware(TenantClaimsMiddleware)
+apply_security(app, rate_limit=300, origins=origins)
 
 
 

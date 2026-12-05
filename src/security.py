@@ -165,10 +165,16 @@ def apply_security(app: FastAPI, rate_limit: int = 300, origins: list[str] | Non
     # rejected request as a CORS failure instead of a rate limit.
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RateLimitMiddleware, requests_per_minute=rate_limit)
+    # CORS added LAST -> outermost. `*` -> reflect any origin (regex) instead of
+    # emitting `Access-Control-Allow-Origin: *`, which is invalid with credentials.
+    allow_all_origins = "*" in origins or not origins
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=origins,
-        allow_credentials=False if "*" in origins else True,
+        allow_origins=[] if allow_all_origins else origins,
+        allow_origin_regex=".*" if allow_all_origins else None,
+        # `*`-allow-all is safe ONLY without credentials; auth is Bearer (no cookies).
+        # Credentialed mode applies when origins are restricted to a known list.
+        allow_credentials=not allow_all_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
