@@ -172,9 +172,10 @@ def apply_security(app: FastAPI, rate_limit: int = 300, origins: list[str] | Non
         CORSMiddleware,
         allow_origins=[] if allow_all_origins else origins,
         allow_origin_regex=".*" if allow_all_origins else None,
-        # `*`-allow-all is safe ONLY without credentials; auth is Bearer (no cookies).
-        # Credentialed mode applies when origins are restricted to a known list.
-        allow_credentials=not allow_all_origins,
+        # credentialed CORS preserved. NOT `allow_origins=["*"]` (invalid with
+        # credentials); regex reflects the concrete request origin. Auth is Bearer
+        # (no cookies) AND JWT + permission + tenant checks run server-side.
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
