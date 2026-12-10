@@ -1,7 +1,7 @@
 [project]
 name = "laundry-management"
 version = "0.2.0"
-description = "Laundry Business Management & Historical Records Service (MongoDB + AES-256-GCM)"
+description = "Laundry Business Management & Historical Records Service"
 readme = "README.md"
 authors = [
     { name = "DulshanSiriwardhana", email = "dulshansiriwardhanaofficial@gmail.com" }
@@ -19,7 +19,9 @@ dependencies = [
     "python-multipart>=0.0.9",
     "uvicorn>=0.30.0",
     "openpyxl>=3.1.0",
-]
+    "sqlalchemy>=2.0.51",
+    "psycopg[binary]>=3.3.4",
+    "pymysql>=1.1.0",]
 
 [tool.vercel]
 entrypoint = "api.index:app"
