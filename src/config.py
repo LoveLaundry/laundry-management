@@ -21,20 +21,26 @@ class Settings(BaseSettings):
     mongodb_local_uri: str | None = Field(default=None, validation_alias=AliasChoices("MONGODB_LOCAL_URI"))
     mongodb_local_db: str | None = Field(default=None, validation_alias=AliasChoices("MONGODB_LOCAL_DB"))
 
+    db_type: str | None = Field(default=None, validation_alias=AliasChoices("DB_TYPE"))
+    prisma_provider: str | None = Field(default=None, validation_alias=AliasChoices("PRISMA_PROVIDER"))
+    db_main_url: str | None = Field(default=None, validation_alias=AliasChoices("DB_MAIN_URL"))
+    db_secondary_url: str | None = Field(default=None, validation_alias=AliasChoices("DB_SECONDARY_URL"))
+    db_local_url: str | None = Field(default=None, validation_alias=AliasChoices("DB_LOCAL_URL"))
+
     def resolve_main_uri(self) -> str:
-        return self.mongodb_main_uri or self.mongo_uri
+        return self.db_main_url or self.mongodb_main_uri or self.mongo_uri
 
     def resolve_main_db(self) -> str:
         return self.mongodb_main_db or self.mongo_db_name
 
     def resolve_secondary_uri(self) -> str:
-        return self.mongodb_secondary_uri or "mongodb://unconfigured"
+        return self.db_secondary_url or self.mongodb_secondary_uri or "mongodb://unconfigured"
 
     def resolve_secondary_db(self) -> str:
         return self.mongodb_secondary_db or f"{self.resolve_main_db()}_secondary"
 
     def resolve_local_uri(self) -> str:
-        return self.mongodb_local_uri or "mongodb://unconfigured"
+        return self.db_local_url or self.mongodb_local_uri or "mongodb://unconfigured"
 
     def resolve_local_db(self) -> str:
         return self.mongodb_local_db or f"{self.resolve_main_db()}_local"
