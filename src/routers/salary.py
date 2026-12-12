@@ -36,6 +36,8 @@ from ..services import idempotency
 
 router = APIRouter(tags=["Salary Management"])
 
+__all__ = ["extra_work_categories_collection", "salaries_collection"]
+
 SENSITIVE_FIELDS = ["name", "phone", "nic", "notes"]
 SALARY_SENSITIVE = ["notes"]
 EMPLOYEE_SENSITIVE = ["name", "phone", "nic", "notes"]

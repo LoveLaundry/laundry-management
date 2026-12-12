@@ -1,30 +1,21 @@
-import os
+"""JWT auth helpers for Laundry Management.
+
+The shared token core (secret loading, ``verify_token``, bearer scheme) lives
+in ``ll_common.auth``; this module keeps the laundry-management-specific
+role/capability dependencies.
+"""
 from fastapi import HTTPException, Security, status
-from fastapi.security import HTTPBearer
-import jwt
 
-from dotenv import load_dotenv
+from .ll_common import auth as _impl
 
-load_dotenv()
-
-_jwt_secret = os.getenv("JWT_SECRET")
-if not _jwt_secret:
-    raise RuntimeError("FATAL: JWT_SECRET environment variable is not set. Refusing to start.")
-JWT_SECRET = _jwt_secret
-JWT_ALGORITHM = "HS256"
-
-security = HTTPBearer()
+JWT_SECRET = _impl.JWT_SECRET
+JWT_ALGORITHM = _impl.JWT_ALGORITHM
+security = _impl.security
+verify_token = _impl.verify_token
 
 
-def verify_token(token: str) -> dict:
-    """Verify and decode a JWT token (issued by user-service)."""
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        return payload
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired")
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token")
+def __getattr__(name: str):
+    return getattr(_impl, name)
 
 
 def get_current_user(credentials=Security(security)) -> dict:
