@@ -158,7 +158,7 @@ def apply_security(app: FastAPI, rate_limit: int = 300, origins: list[str] | Non
     from .config import settings
 
     if origins is None:
-        origins = settings.cors_origins
+        origins = settings.resolved_cors_origins()
     # Order matters: Starlette runs the most recently added middleware first.
     # CORS is added LAST so it wraps the rate limiter and the security headers —
     # otherwise a 429 short-circuits before CORS and the browser reports the
