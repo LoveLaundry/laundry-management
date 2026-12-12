@@ -29,5 +29,23 @@ See `.env.example` for all supported variables.
 
 ## Docker
 
-A `Dockerfile` and `.dockerignore` are provided for container builds. See the
-repository root for compose usage.
+A `Dockerfile` and `.dockerignore` are provided for container builds. The
+container joins the shared `lovelaundry` Docker network as `mgmt-backend`,
+the hostname the front-end nginx configs proxy to.
+
+```bash
+cp .env.example .env   # set real values (DATABASE_URL, JWT_SECRET, ...)
+docker compose up -d --build
+```
+
+The service binds `127.0.0.1:${PORT:-8005}` → `8000`; front it with a host
+reverse proxy for TLS. GitHub Actions deploys on push to `main`:
+
+- **Vercel** — when `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`
+  secrets are configured.
+- **Any VPS** (Hostinger, AWS EC2, ...) — when `VPS_HOST`, `VPS_USER` and
+  `VPS_SSH_KEY` secrets are set (`VPS_PORT` optional, default 22). The
+  workflow rsyncs the repository to `VPS_DEPLOY_PATH` (variable, default
+  `/opt/<repo>`) and runs `docker compose up -d --build --wait`. The server
+  needs Docker Engine + the Compose plugin, and a `.env` file in the deploy
+  directory — deploys never overwrite it.
