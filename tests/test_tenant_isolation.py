@@ -241,3 +241,20 @@ async def test_salary_slip_read_and_list_are_tenant_scoped(db):
     with pytest.raises(HTTPException) as err:
         await salary_router.get_salary_slip(str(foreign_id), tenant_user(LAUNDRY_A))
     assert err.value.status_code == 404
+
+
+def test_strict_mode_hides_unstamped_documents(monkeypatch):
+    """Phase 3.16: without ALLOW_LEGACY_UNSTAMPED, unstamped documents are
+    invisible to every tenant — the legacy $or fallback is gone."""
+    monkeypatch.delenv("ALLOW_LEGACY_UNSTAMPED", raising=False)
+    assert laundry_match(LOVE_LAUNDRY_ID) == {"laundry_id": LOVE_LAUNDRY_ID}
+    with pytest.raises(HTTPException) as exc:
+        assert_same_laundry({"_id": "x"}, LOVE_LAUNDRY_ID)
+    assert exc.value.status_code == 404
+    assert_same_laundry({"laundry_id": LOVE_LAUNDRY_ID}, LOVE_LAUNDRY_ID)
+
+
+def test_legacy_flag_restores_unstamped_fallback(monkeypatch):
+    monkeypatch.setenv("ALLOW_LEGACY_UNSTAMPED", "1")
+    assert "$or" in laundry_match(LOVE_LAUNDRY_ID)
+    assert_same_laundry({"_id": "x"}, LOVE_LAUNDRY_ID)
