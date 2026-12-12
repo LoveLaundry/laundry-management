@@ -34,6 +34,8 @@ IMPORTS = "imports"
 AUDIT_LOGS = "audit_logs"
 IDEMPOTENCY_KEYS = "idempotency_keys"
 SAVED_REPORTS = "saved_reports"
+# Shared rate-limit counters — infra, deliberately NOT tenant-scoped.
+RATE_LIMIT_COUNTERS = "rate_limit_counters"
 
 
 def _db() -> AsyncIOMotorDatabase:
@@ -141,6 +143,11 @@ def audit_logs_collection() -> AsyncIOMotorCollection:
     return _coll(AUDIT_LOGS)
 
 
+def rate_limit_counters_collection():
+    """Raw handle on the shared counter collection (no tenant scoping)."""
+    return _db()[RATE_LIMIT_COUNTERS]
+
+
 def saved_reports_collection() -> AsyncIOMotorCollection:
     return _coll(SAVED_REPORTS)
 
@@ -241,5 +248,7 @@ async def ensure_indexes() -> None:
     await audit_logs_collection().create_index("created_at", background=True)
     await audit_logs_collection().create_index([("entity_type", 1), ("entity_id", 1)], background=True)
     await audit_logs_collection().create_index([("laundry_id", 1), ("timestamp", -1)], background=True)
+    # TTL: counter docs carry expire_at; Mongo reaps them automatically.
+    await rate_limit_counters_collection().create_index("expire_at", expireAfterSeconds=0)
 
     await saved_reports_collection().create_index([("updated_at", -1)], background=True)
