@@ -1,7 +1,10 @@
 ﻿import asyncio
+import logging
 import calendar
 from datetime import date as date_cls, datetime, timezone
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Query, Request
@@ -102,7 +105,7 @@ async def _get_holiday_dates(start: str, end: str, laundry_id: str) -> set:
                     if start_date <= candidate <= end_date:
                         result.add(candidate.isoformat())
                 except ValueError:
-                    pass
+                    logger.debug("non-fatal error suppressed", exc_info=True)
                 year += 1
     return result
 
@@ -327,7 +330,7 @@ async def _calculate_period_salary(
             if jd > effective_start:
                 effective_start = jd
         except (ValueError, AttributeError):
-            pass
+            logger.debug("non-fatal error suppressed", exc_info=True)
 
     effective_end = edt
     if leaving_date_str:
@@ -336,7 +339,7 @@ async def _calculate_period_salary(
             if ld < effective_end:
                 effective_end = ld
         except (ValueError, AttributeError):
-            pass
+            logger.debug("non-fatal error suppressed", exc_info=True)
 
     if effective_end < effective_start:
         effective_end = effective_start
@@ -1255,14 +1258,14 @@ async def attendance_summary(
                 if jd > start_dt:
                     start_dt = jd
             except (ValueError, AttributeError):
-                pass
+                logger.debug("non-fatal error suppressed", exc_info=True)
         if emp.get("leaving_date"):
             try:
                 ld = date_cls.fromisoformat(emp["leaving_date"])
                 if ld < end_dt:
                     end_dt = ld
             except (ValueError, AttributeError):
-                pass
+                logger.debug("non-fatal error suppressed", exc_info=True)
 
     records = await _get_attendance(employee_id, start_date, end_date, laundry_id)
     by_date = {rec["date"]: rec for rec in records}

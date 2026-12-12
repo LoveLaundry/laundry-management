@@ -31,6 +31,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"MongoDB init skipped: {e}")
     yield
+    try:
+        from .router_utils import flush_pending_audits
+
+        await flush_pending_audits()
+    except Exception:
+        logger.exception("Failed to flush pending audit entries on shutdown")
 
 
 app = FastAPI(title="Laundry Management & Historical Records", version="1.0.0", lifespan=lifespan)

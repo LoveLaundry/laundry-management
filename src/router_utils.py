@@ -1,9 +1,20 @@
+import asyncio
+import logging
+from collections import deque
 from typing import Optional, Any
 
 from bson import ObjectId
 from fastapi import HTTPException
 
 from .crypto_helper import decrypt_dict
+
+logger = logging.getLogger("laundry-management.audit")
+
+# Bounded in-memory fallback for audit entries whose DB write failed. The
+# database stays the primary store; flush_pending_audits() retries them.
+_AUDIT_FALLBACK_MAX = 1000
+_audit_fallback: deque = deque(maxlen=_AUDIT_FALLBACK_MAX)
+_audit_fallback_lock = asyncio.Lock()
 
 
 def parse_object_id(value: str, label: str = "id") -> ObjectId:
@@ -73,9 +84,6 @@ async def log_audit(
     preserved under a ``value`` key rather than stored off-schema.
     """
     from datetime import datetime, timezone
-    import logging
-
-    logger = logging.getLogger("laundry-management.audit")
 
     if isinstance(auth_id, dict):
         session = auth_id
@@ -136,4 +144,50 @@ async def log_audit(
             "Audit write failed action=%s entity_type=%s entity_id=%s auth_id=%s",
             action, entity_type, entity_id, auth_id, exc_info=True,
         )
+        async with _audit_fallback_lock:
+            _audit_fallback.append((audit_collection, entry))
+        try:
+            asyncio.get_running_loop().create_task(_retry_audit_write(audit_collection, entry))
+        except RuntimeError:
+            pass
         return False
+
+
+async def _retry_audit_write(audit_collection, entry: dict) -> None:
+    await asyncio.sleep(0.5)
+    try:
+        await audit_collection.insert_one(entry)
+    except Exception:
+        logger.warning(
+            "Audit retry failed action=%s entity_type=%s entity_id=%s",
+            entry.get("action"), entry.get("entity_type"), entry.get("entity_id"),
+            exc_info=True,
+        )
+        return
+    async with _audit_fallback_lock:
+        try:
+            _audit_fallback.remove((audit_collection, entry))
+        except ValueError:
+            pass
+
+
+async def flush_pending_audits() -> int:
+    """Retry buffered audit entries against the DB. Returns entries written."""
+    written = 0
+    while True:
+        async with _audit_fallback_lock:
+            if not _audit_fallback:
+                return written
+            collection, entry = _audit_fallback.popleft()
+        try:
+            await collection.insert_one(entry)
+            written += 1
+        except Exception:
+            logger.warning(
+                "Audit flush failed action=%s entity_type=%s entity_id=%s",
+                entry.get("action"), entry.get("entity_type"), entry.get("entity_id"),
+                exc_info=True,
+            )
+            async with _audit_fallback_lock:
+                _audit_fallback.append((collection, entry))
+            return written

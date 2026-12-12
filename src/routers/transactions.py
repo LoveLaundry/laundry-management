@@ -1,5 +1,8 @@
 ﻿from datetime import datetime, timezone
+import logging
 from typing import List, Optional
+
+logger = logging.getLogger(__name__)
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -198,7 +201,7 @@ async def _store_transaction(txn: dict, current_user: dict, laundry_id: str) -> 
             try:
                 await _recompute_item_stats(it["item_id"])
             except Exception:
-                pass
+                logger.warning("non-fatal error suppressed", exc_info=True)
 
     encrypted["_id"] = result.inserted_id
     return _serialize_txn(encrypted)
@@ -342,7 +345,7 @@ async def update_transaction(
         try:
             await _recompute_item_stats(iid)
         except Exception:
-            pass
+            logger.warning("non-fatal error suppressed", exc_info=True)
 
     updated = await transactions_collection().find_one({"_id": oid})
     await log_audit(current_user, "update", "transaction", transaction_id, details={})
@@ -367,7 +370,7 @@ async def delete_transaction(
         try:
             await _recompute_item_stats(iid)
         except Exception:
-            pass
+            logger.warning("non-fatal error suppressed", exc_info=True)
 
     await log_audit(current_user, "delete", "transaction", transaction_id, details={})
     return {"success": True}

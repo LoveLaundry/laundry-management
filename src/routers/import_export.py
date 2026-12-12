@@ -1,9 +1,12 @@
 ﻿import csv
+import logging
 import io
 import uuid
 from datetime import date as date_type
 from datetime import datetime, timezone
 from typing import List, Optional
+
+logger = logging.getLogger(__name__)
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -383,7 +386,7 @@ async def execute_import(
                 try:
                     await _recompute_item_stats(str(item_doc["_id"]))
                 except Exception:
-                    pass
+                    logger.warning("non-fatal error suppressed", exc_info=True)
 
     return {
         "total_rows": len(validated),

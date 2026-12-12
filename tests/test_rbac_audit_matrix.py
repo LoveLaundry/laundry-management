@@ -159,6 +159,101 @@ async def test_log_audit_returns_false_on_failure():
     assert await router_utils.log_audit("u", "a", "e", "1", audit_collection=Boom()) is False
 
 
+class _ListColl:
+    def __init__(self):
+        self.docs = []
+
+    async def insert_one(self, doc):
+        self.docs.append(doc)
+        return type("R", (), {"inserted_id": "x"})()
+
+
+@pytest.mark.parametrize("raw_actor", ["", "   ", None])
+async def test_log_audit_never_writes_blank_actor(raw_actor):
+    """0007 audit log: a blank/missing actor (including None, previously
+    written as the literal string "None") is recorded as 'system'."""
+    from src import router_utils
+
+    coll = _ListColl()
+    assert await router_utils.log_audit(raw_actor, "X", "customer", "blank-actor", audit_collection=coll) is True
+    assert coll.docs[0]["auth_id"] == "system"
+    assert coll.docs[0]["user_id"] == "system"
+
+
+async def test_log_audit_session_dict_blank_actor_becomes_system():
+    from src import router_utils
+
+    coll = _ListColl()
+    session = {"user_id": "  ", "role": "ADMIN", "laundry_id": "Acme"}
+    assert await router_utils.log_audit(session, "update", "item", "i-2", audit_collection=coll) is True
+    assert coll.docs[0]["auth_id"] == "system"
+    assert coll.docs[0]["laundry_id"] == "acme"
+
+
+@pytest.mark.parametrize(
+    "action,entity_type,entity_id",
+    [
+        ("", "customer", "blank-action"),
+        ("   ", "customer", "blank-action"),
+        (None, "customer", "blank-action"),
+        ("X", "", "blank-type"),
+        ("X", "   ", "blank-type"),
+        ("X", "customer", ""),
+        ("X", "customer", "   "),
+    ],
+)
+async def test_log_audit_refuses_blank_identifying_fields(action, entity_type, entity_id):
+    """0007 audit log: blank action/entity_type/entity_id writes nothing."""
+    from src import router_utils
+
+    coll = _ListColl()
+    assert await router_utils.log_audit("u-1", action, entity_type, entity_id, {"x": 1}, audit_collection=coll) is False
+    assert coll.docs == []
+
+
+async def test_log_audit_preserves_none_entity_id_for_collection_events():
+    """Collection-level events pass entity_id=None deliberately (e.g.
+    attendance bulk-set) and carry identifying data in details."""
+    from src import router_utils
+
+    coll = _ListColl()
+    ok = await router_utils.log_audit(
+        "u-1", "bulk-set", "attendance", None,
+        {"date": "2026-12-01", "count": 3}, audit_collection=coll,
+    )
+    assert ok is True
+    assert coll.docs[0]["entity_id"] is None
+    assert coll.docs[0]["details"] == {"date": "2026-12-01", "count": 3}
+
+
+async def test_log_audit_trims_fields_and_blank_laundry_not_stamped():
+    """0007 audit log: identifying fields/actor are stored trimmed; a
+    whitespace laundry_id is never stamped."""
+    from src import router_utils
+
+    coll = _ListColl()
+    ok = await router_utils.log_audit(
+        "  u-7  ", "  update ", "  customer ", "  c-9  ",
+        audit_collection=coll, laundry_id="   ",
+    )
+    assert ok is True
+    doc = coll.docs[0]
+    assert doc["auth_id"] == "u-7"
+    assert doc["action"] == "update"
+    assert doc["entity_type"] == "customer"
+    assert doc["entity"] == "customer"
+    assert doc["entity_id"] == "c-9"
+    assert "laundry_id" not in doc
+
+
+async def test_log_audit_preserves_non_dict_details_under_value():
+    from src import router_utils
+
+    coll = _ListColl()
+    assert await router_utils.log_audit("u-1", "X", "customer", "odd", "plain-note", audit_collection=coll) is True
+    assert coll.docs[0]["details"] == {"value": "plain-note"}
+
+
 # ---------------------------------------------------------------------------
 # Structural sweep: every mutating route declares an auth dependency
 # ---------------------------------------------------------------------------
@@ -289,3 +384,56 @@ async def test_audit_collection_is_tenant_scoped(monkeypatch):
         assert docs and docs[0]["laundry_id"] == "acme"
     finally:
         reset_request_claims(token)
+
+
+# ---------------------------------------------------------------------------
+# Audit fallback buffer (Phase 3.14)
+# ---------------------------------------------------------------------------
+async def test_log_audit_failure_is_buffered_and_flush_retries():
+    import asyncio
+    from src import router_utils
+
+    class Store:
+        def __init__(self):
+            self.docs = []
+            self.fail = True
+
+        async def insert_one(self, doc):
+            if self.fail:
+                raise RuntimeError("db down")
+            self.docs.append(doc)
+            return type("R", (), {"inserted_id": "x"})()
+
+    coll = Store()
+    router_utils._audit_fallback.clear()
+    try:
+        ok = await router_utils.log_audit("u-1", "X", "customer", "fb-1", audit_collection=coll)
+        assert ok is False
+        assert len(router_utils._audit_fallback) == 1
+
+        await asyncio.sleep(0.6)
+        assert len(router_utils._audit_fallback) == 1
+
+        coll.fail = False
+        written = await router_utils.flush_pending_audits()
+        assert written == 1
+        assert coll.docs and coll.docs[0]["entity_id"] == "fb-1"
+        assert len(router_utils._audit_fallback) == 0
+    finally:
+        router_utils._audit_fallback.clear()
+
+
+async def test_flush_pending_audits_rebuffers_on_failure():
+    from src import router_utils
+
+    class Boom:
+        async def insert_one(self, _):
+            raise RuntimeError("still down")
+
+    router_utils._audit_fallback.clear()
+    try:
+        await router_utils.log_audit("u-1", "X", "customer", "fb-2", audit_collection=Boom())
+        assert await router_utils.flush_pending_audits() == 0
+        assert len(router_utils._audit_fallback) == 1
+    finally:
+        router_utils._audit_fallback.clear()

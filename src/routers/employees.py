@@ -1,5 +1,8 @@
 ﻿from datetime import datetime, timezone
+import logging
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -106,7 +109,7 @@ async def create_employee(
             if n > max_emp_num:
                 max_emp_num = n
         except (ValueError, IndexError):
-            pass
+            logger.debug("non-fatal error suppressed", exc_info=True)
     doc["employee_code"] = f"EMP{max_emp_num + 1:03d}"
     encrypted = encrypt_dict(doc, SENSITIVE_FIELDS)
     result = await employees_collection().insert_one(encrypted)
