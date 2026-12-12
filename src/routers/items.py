@@ -4,6 +4,7 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import categories_collection, items_collection, transactions_collection
@@ -119,7 +120,7 @@ async def _recompute_item_stats(item_id: str):
                 total_cost += _num(it.get("line_cost"))
     await items_collection().update_one(
         {"_id": ObjectId(item_id)},
-        {"$set": {"total_quantity": round(total_qty, 2), "total_revenue": round(total_rev, 2), "total_cost": round(total_cost, 2)}},
+        {"$set": {"total_quantity": money(total_qty), "total_revenue": money(total_rev), "total_cost": money(total_cost)}},
     )
 
 

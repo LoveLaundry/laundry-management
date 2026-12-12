@@ -12,6 +12,7 @@ excluded from the pace/trend fit and counted as part of the forecast.
 """
 from datetime import date, timedelta
 
+from ..money import money
 from .electricity_slabs import calculate_slab_cost
 from .meter_usage import METERS, compute_meter_usage
 from .projection_methods import (
@@ -95,7 +96,7 @@ def _fit_trend(values: list) -> tuple | None:
 
 
 def _round2(value: float) -> float:
-    return round(float(value), 2)
+    return money(float(value))
 
 
 def compute_projection(

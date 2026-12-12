@@ -4,6 +4,7 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Query
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import salary_advances_collection, employees_collection
@@ -84,12 +85,12 @@ async def create_advance(
 
     doc = {
         "employee_id": payload.employee_id,
-        "amount": round(payload.amount, 2),
+        "amount": money(payload.amount),
         "date": payload.date.isoformat(),
         "reason": (payload.reason or "").strip() or None,
         "reference": (payload.reference or "").strip() or None,
         "total_deducted": 0.0,
-        "outstanding": round(payload.amount, 2),
+        "outstanding": money(payload.amount),
         "status": "OUTSTANDING",
         "deductions": [],
         "laundry_id": laundry_id,
@@ -124,10 +125,10 @@ async def update_advance(
     if "date" in updates and updates["date"] is not None:
         updates["date"] = updates["date"].isoformat() if hasattr(updates["date"], "isoformat") else updates["date"]
     if "amount" in updates:
-        updates["amount"] = round(float(updates["amount"]), 2)
+        updates["amount"] = money(float(updates["amount"]))
         original = existing.get("amount", 0)
         deducted = existing.get("total_deducted", 0)
-        updates["outstanding"] = round(updates["amount"] - deducted, 2)
+        updates["outstanding"] = money(updates["amount"] - deducted)
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:

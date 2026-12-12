@@ -6,6 +6,7 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Query, Request
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import (
@@ -407,33 +408,33 @@ async def _calculate_period_salary(
 
     if salary_type == "MONTHLY":
         if attendance_required:
-            adjusted_base = round(basic_salary * effective_num_days / basis_days, 2) if basic_salary > 0 else 0
-            base_salary_for_period = round(adjusted_base * effective_working_days / effective_num_days, 2) if adjusted_base > 0 else 0
+            adjusted_base = money(basic_salary * effective_num_days / basis_days) if basic_salary > 0 else 0
+            base_salary_for_period = money(adjusted_base * effective_working_days / effective_num_days) if adjusted_base > 0 else 0
         else:
             # FIXED_MONTHLY: pay the full configured amount regardless of 28/30/31 day months.
             # Only prorate for partial employment (joined/left mid-period).
-            adjusted_base = round(basic_salary, 2)
-            base_salary_for_period = round(adjusted_base * effective_num_days / basis_days, 2) if partial_employment else adjusted_base
+            adjusted_base = money(basic_salary)
+            base_salary_for_period = money(adjusted_base * effective_num_days / basis_days) if partial_employment else adjusted_base
     elif salary_type == "DAILY":
-        base_salary_for_period = round(daily_rate * worked_days, 2)
-        adjusted_base = basic_salary or round(daily_rate * settings.get("working_days_per_week", 6), 2)
+        base_salary_for_period = money(daily_rate * worked_days)
+        adjusted_base = basic_salary or money(daily_rate * settings.get("working_days_per_week", 6))
     elif salary_type == "WEEKLY":
-        weekly_amt = weekly_rate or round(daily_rate * settings.get("working_days_per_week", 6), 2)
+        weekly_amt = weekly_rate or money(daily_rate * settings.get("working_days_per_week", 6))
         if attendance_required:
             working_days_per_week = max(settings.get("working_days_per_week", 6), 1)
-            base_salary_for_period = round(weekly_amt * worked_days / working_days_per_week, 2)
-            adjusted_base = round(weekly_amt * effective_num_days / 7, 2) if weekly_amt > 0 else 0
+            base_salary_for_period = money(weekly_amt * worked_days / working_days_per_week)
+            adjusted_base = money(weekly_amt * effective_num_days / 7) if weekly_amt > 0 else 0
         else:
-            adjusted_base = round(weekly_amt * effective_num_days / 7, 2) if weekly_amt > 0 else 0
+            adjusted_base = money(weekly_amt * effective_num_days / 7) if weekly_amt > 0 else 0
             base_salary_for_period = adjusted_base
     elif salary_type == "CONTRACT":
-        adjusted_base = round(contract_amount or basic_salary, 2)
-        base_salary_for_period = round(adjusted_base * effective_num_days / basis_days, 2) if partial_employment else adjusted_base
+        adjusted_base = money(contract_amount or basic_salary)
+        base_salary_for_period = money(adjusted_base * effective_num_days / basis_days) if partial_employment else adjusted_base
 
     overtime_pay = 0.0
     overtime_rate = employee_overtime_rate or settings.get("default_overtime_rate", 0)
     if overtime_rate > 0 and total_ot_hours > 0:
-        overtime_pay = round(total_ot_hours * overtime_rate, 2)
+        overtime_pay = money(total_ot_hours * overtime_rate)
 
     allowance_fixed = _num(_arr("allowance", emp.get("allowance")))
     allowance_type = (_arr("allowance_type", emp.get("allowance_type")) or "FIXED").upper()
@@ -442,21 +443,21 @@ async def _calculate_period_salary(
     allowance_for_period = 0.0
     if allowance_fixed > 0:
         if not attendance_required:
-            allowance_for_period = round(allowance_fixed, 2)
+            allowance_for_period = money(allowance_fixed)
         elif allowance_type == "ADJUSTED":
             if salary_type == "MONTHLY" and basic_salary > 0 and base_salary_for_period > 0:
                 ratio = round(base_salary_for_period / basic_salary, 4)
             else:
                 ratio = round(effective_working_days / max(effective_num_days, 1), 4)
-            allowance_for_period = round(allowance_fixed * ratio, 2)
+            allowance_for_period = money(allowance_fixed * ratio)
         elif allowance_type == "ATTENDANCE":
             if salary_type == "MONTHLY" and basic_salary > 0:
                 ratio = round((adjusted_base * worked_days / max(effective_num_days, 1)) / max(basic_salary, 1), 4)
             else:
                 ratio = round(worked_days / max(effective_num_days, 1), 4)
-            allowance_for_period = round(allowance_fixed * ratio, 2)
+            allowance_for_period = money(allowance_fixed * ratio)
         else:
-            allowance_for_period = round(allowance_fixed, 2)
+            allowance_for_period = money(allowance_fixed)
 
     extra_work_total = 0.0
     extra_work_details = []
@@ -482,7 +483,7 @@ async def _calculate_period_salary(
             camount = _num(comp.get("amount"))
             if camount <= 0:
                 continue
-            components_snapshot.append({"type": ctype, "name": cname, "amount": round(camount, 2)})
+            components_snapshot.append({"type": ctype, "name": cname, "amount": money(camount)})
             if ctype == "BONUS":
                 bonus_total += camount
             elif ctype in ("DEDUCTION", "OTHER_DEDUCTION"):
@@ -495,17 +496,17 @@ async def _calculate_period_salary(
     etf_employer = 0.0
     epf_base = (_arr("epf_base", emp.get("epf_base")) or "ADJUSTED").upper()
     if epf_base == "FULL":
-        epf_basis = round(basic_salary, 2)
+        epf_basis = money(basic_salary)
     elif epf_base == "ATTENDANCE":
-        epf_basis = round(adjusted_base * worked_days / max(effective_num_days, 1), 2) if attendance_required else round(base_salary_for_period, 2)
+        epf_basis = money(adjusted_base * worked_days / max(effective_num_days, 1)) if attendance_required else money(base_salary_for_period)
     else:
-        epf_basis = round(base_salary_for_period, 2)
+        epf_basis = money(base_salary_for_period)
     etf_basis = epf_basis
     if epf_rate > 0:
-        epf_employee = round(epf_basis * epf_rate / 100, 2)
-        epf_employer = round(epf_basis * epf_rate / 100, 2)
+        epf_employee = money(epf_basis * epf_rate / 100)
+        epf_employer = money(epf_basis * epf_rate / 100)
     if etf_rate > 0:
-        etf_employer = round(etf_basis * etf_rate / 100, 2)
+        etf_employer = money(etf_basis * etf_rate / 100)
 
     total_advance_deductions = 0.0
     advance_details = []
@@ -520,9 +521,9 @@ async def _calculate_period_salary(
             "reason": adv.get("reason"),
         })
 
-    gross_salary = round(base_salary_for_period + overtime_pay + extra_work_total + allowance_for_period + bonus_total + other_payments_total, 2)
-    total_deductions = round(epf_employee + total_advance_deductions + other_deductions_total, 2)
-    net_salary = round(gross_salary - total_deductions, 2)
+    gross_salary = money(base_salary_for_period + overtime_pay + extra_work_total + allowance_for_period + bonus_total + other_payments_total)
+    total_deductions = money(epf_employee + total_advance_deductions + other_deductions_total)
+    net_salary = money(gross_salary - total_deductions)
 
     return {
         "employee_id": employee_id,
@@ -555,8 +556,8 @@ async def _calculate_period_salary(
         "allowance": allowance_fixed,
         "allowance_type": allowance_type,
         "allowance_for_period": allowance_for_period,
-        "bonus": round(bonus_total, 2),
-        "other_payments": round(other_payments_total, 2),
+        "bonus": money(bonus_total),
+        "other_payments": money(other_payments_total),
         "components": components_snapshot,
         "extra_work_total": extra_work_total,
         "extra_work_details": extra_work_details,
@@ -570,7 +571,7 @@ async def _calculate_period_salary(
         "gross_salary": gross_salary,
         "advance_deductions": total_advance_deductions,
         "advance_details": advance_details,
-        "other_deductions": round(other_deductions_total, 2),
+        "other_deductions": money(other_deductions_total),
         "total_deductions": total_deductions,
         "net_salary": net_salary,
         "existing_slip_id": str(existing_slip["_id"]) if existing_slip else None,
@@ -679,8 +680,8 @@ async def _validate_advance_details(advance_details: list, period_start_str: str
         adv = adv_map.get(adv_id)
         if not adv:
             raise NotFoundError("Advance", adv_id)
-        amt = round(_num(d.get("amount_deducted")), 2)
-        outstanding = round(_num(adv.get("outstanding")), 2)
+        amt = money(_num(d.get("amount_deducted")))
+        outstanding = money(_num(adv.get("outstanding")))
         if amt < 0:
             raise BadRequestError(f"Advance {adv_id} deduction amount cannot be negative")
         if amt == 0:
@@ -700,7 +701,7 @@ async def _validate_advance_details(advance_details: list, period_start_str: str
             "status": adv.get("status", "OUTSTANDING"),
         })
 
-    return normalized, round(total, 2)
+    return normalized, money(total)
 
 
 @router.post("/salary/slip")
@@ -746,32 +747,26 @@ async def create_salary_slip(
     slip_number = f"{emp_code}-{period_start_str[:7].replace('-', '')}-{slip_count_for_emp + 1:04d}"
 
     if _num(payload.base_salary_for_period) > 0:
-        base_for_period = round(_num(payload.base_salary_for_period), 2)
+        base_for_period = money(_num(payload.base_salary_for_period))
     else:
-        base_for_period = round(
-            _num(payload.adjusted_base_salary) * _num(payload.worked_days) / max(_num(payload.calendar_days), 1),
-            2,
-        )
+        base_for_period = money(
+            _num(payload.adjusted_base_salary) * _num(payload.worked_days) / max(_num(payload.calendar_days), 1))
 
-    total_earnings = round(
+    total_earnings = money(
         base_for_period
         + _num(payload.overtime_pay)
         + _num(payload.extra_work_total)
         + _num(payload.allowances)
         + _num(payload.bonus)
-        + _num(payload.other_payments),
-        2,
-    )
+        + _num(payload.other_payments))
 
-    total_deductions = round(
+    total_deductions = money(
         _num(payload.epf_employee)
         + _num(payload.advance_deductions)
         + _num(payload.loan_deduction)
-        + _num(payload.other_deductions),
-        2,
-    )
+        + _num(payload.other_deductions))
 
-    net_salary = round(total_earnings - total_deductions, 2)
+    net_salary = money(total_earnings - total_deductions)
 
     doc = {
         "employee_id": payload.employee_id,
@@ -780,41 +775,41 @@ async def create_salary_slip(
         "period_type": payload.period_type,
         "period_start": period_start_str,
         "period_end": period_end_str,
-        "basic_salary": round(_num(payload.basic_salary), 2),
-        "adjusted_base_salary": round(_num(payload.adjusted_base_salary), 2),
+        "basic_salary": money(_num(payload.basic_salary)),
+        "adjusted_base_salary": money(_num(payload.adjusted_base_salary)),
         "base_salary_for_period": base_for_period,
         "calendar_days": payload.calendar_days,
         "working_days": payload.working_days,
-        "worked_days": round(_num(payload.worked_days), 2),
-        "absent_days": round(_num(payload.absent_days), 2),
-        "leave_days": round(_num(payload.leave_days), 2),
+        "worked_days": money(_num(payload.worked_days)),
+        "absent_days": money(_num(payload.absent_days)),
+        "leave_days": money(_num(payload.leave_days)),
         "holiday_count": payload.holiday_count,
         "weekend_count": payload.weekend_count,
-        "overtime_hours": round(_num(payload.overtime_hours), 2),
-        "overtime_rate": round(_num(payload.overtime_rate), 2),
-        "overtime_pay": round(_num(payload.overtime_pay), 2),
-        "allowances": round(_num(payload.allowances), 2),
+        "overtime_hours": money(_num(payload.overtime_hours)),
+        "overtime_rate": money(_num(payload.overtime_rate)),
+        "overtime_pay": money(_num(payload.overtime_pay)),
+        "allowances": money(_num(payload.allowances)),
         "allowance_details": payload.allowance_details or [],
-        "bonus": round(_num(payload.bonus), 2),
-        "other_payments": round(_num(payload.other_payments), 2),
+        "bonus": money(_num(payload.bonus)),
+        "other_payments": money(_num(payload.other_payments)),
         "components": payload.components or [],
         "attendance_required": bool(payload.attendance_required),
         "calculation_method": payload.calculation_method or "MONTHLY_ATTENDANCE",
-        "extra_work_total": round(_num(payload.extra_work_total), 2),
+        "extra_work_total": money(_num(payload.extra_work_total)),
         "extra_work_details": payload.extra_work_details or [],
-        "epf_employee": round(_num(payload.epf_employee), 2),
-        "epf_employer": round(_num(payload.epf_employer), 2),
-        "etf_employer": round(_num(payload.etf_employer), 2),
+        "epf_employee": money(_num(payload.epf_employee)),
+        "epf_employer": money(_num(payload.epf_employer)),
+        "etf_employer": money(_num(payload.etf_employer)),
         "epf_base": (payload.epf_base or "ADJUSTED").upper(),
         "total_earnings": total_earnings,
-        "advance_deductions": round(_num(payload.advance_deductions), 2),
+        "advance_deductions": money(_num(payload.advance_deductions)),
         "advance_details": advance_details,
-        "loan_deduction": round(_num(payload.loan_deduction), 2),
-        "other_deductions": round(_num(payload.other_deductions), 2),
+        "loan_deduction": money(_num(payload.loan_deduction)),
+        "other_deductions": money(_num(payload.other_deductions)),
         "total_deductions": total_deductions,
         "gross_salary": total_earnings,
         "net_salary": net_salary,
-        "amount_paid": round(_num(payload.amount_paid), 2),
+        "amount_paid": money(_num(payload.amount_paid)),
         "paid": bool(payload.amount_paid and payload.amount_paid > 0),
         "paid_date": payload.paid_date.isoformat() if payload.paid_date else None,
         "status": payload.status,
@@ -934,7 +929,7 @@ async def update_salary_slip(
               "epf_employee", "epf_employer", "etf_employer", "advance_deductions", "loan_deduction",
               "other_deductions", "amount_paid"]:
         if k in updates:
-            updates[k] = round(float(updates[k]), 2)
+            updates[k] = money(float(updates[k]))
 
     if "paid_date" in updates and updates["paid_date"] is not None:
         updates["paid_date"] = updates["paid_date"].isoformat() if hasattr(updates["paid_date"], "isoformat") else updates["paid_date"]
@@ -942,27 +937,21 @@ async def update_salary_slip(
     base = {**existing, **updates}
     base_for_period = _num(base.get("base_salary_for_period"))
     if base_for_period <= 0:
-        base_for_period = round(
-            _num(base.get("adjusted_base_salary")) * _num(base.get("worked_days")) / max(_num(base.get("calendar_days", 30)), 1),
-            2,
-        )
-    total_earnings = round(
+        base_for_period = money(
+            _num(base.get("adjusted_base_salary")) * _num(base.get("worked_days")) / max(_num(base.get("calendar_days", 30)), 1))
+    total_earnings = money(
         base_for_period
         + _num(base.get("overtime_pay"))
         + _num(base.get("extra_work_total"))
         + _num(base.get("allowances"))
         + _num(base.get("bonus"))
-        + _num(base.get("other_payments")),
-        2,
-    )
-    total_deductions = round(
+        + _num(base.get("other_payments")))
+    total_deductions = money(
         _num(base.get("epf_employee"))
         + _num(base.get("advance_deductions"))
         + _num(base.get("loan_deduction"))
-        + _num(base.get("other_deductions")),
-        2,
-    )
-    net_salary = round(total_earnings - total_deductions, 2)
+        + _num(base.get("other_deductions")))
+    net_salary = money(total_earnings - total_deductions)
 
     updates["total_earnings"] = total_earnings
     updates["gross_salary"] = total_earnings
@@ -1101,7 +1090,7 @@ async def mark_salary_paid(
     await salary_slips_collection().update_one(
         owned_filter(oid, laundry_id),
         {"$set": {
-            "amount_paid": round(amount, 2),
+            "amount_paid": money(amount),
             "paid": True,
             "paid_date": today_str(),
             "updated_at": datetime.now(timezone.utc),
@@ -1193,7 +1182,7 @@ async def bulk_day_attendance(
             "employee_id": rec.employee_id,
             "date": date_str,
             "status": status,
-            "overtime_hours": round(_num(rec.overtime_hours), 2),
+            "overtime_hours": money(_num(rec.overtime_hours)),
             "check_in_time": None,
             "check_out_time": None,
             "notes": None,
@@ -1388,8 +1377,8 @@ async def payroll_preview(
                         preloaded=preloaded, full_attendance=True, laundry_id=laundry_id,
                     )
                     calc["projected_worked_days"] = int(projected.get("worked_days") or 0)
-                    calc["projected_gross_salary"] = round(_num(projected.get("gross_salary")), 2)
-                    calc["projected_net_salary"] = round(_num(projected.get("net_salary")), 2)
+                    calc["projected_gross_salary"] = money(_num(projected.get("gross_salary")))
+                    calc["projected_net_salary"] = money(_num(projected.get("net_salary")))
                 return calc
 
         outs = await asyncio.gather(*(_calc(e) for e in emps), return_exceptions=True)
@@ -1399,21 +1388,21 @@ async def payroll_preview(
             results.append(out)
 
     results.sort(key=lambda r: str(r.get("employee_name") or ""))
-    total_net = round(sum(_num(r.get("net_salary")) for r in results), 2)
-    projected_total_net = round(sum(_num(r.get("projected_net_salary")) for r in results), 2)
+    total_net = money(sum(_num(r.get("net_salary")) for r in results))
+    projected_total_net = money(sum(_num(r.get("projected_net_salary")) for r in results))
     return {
         "year": year,
         "month": month,
         "period_start": start_date,
         "period_end": end_date,
         "count": len(results),
-        "total_gross": round(sum(_num(r.get("gross_salary")) for r in results), 2),
-        "total_deductions": round(sum(_num(r.get("total_deductions")) for r in results), 2),
+        "total_gross": money(sum(_num(r.get("gross_salary")) for r in results)),
+        "total_deductions": money(sum(_num(r.get("total_deductions")) for r in results)),
         "total_net": total_net,
-        "projected_total_gross": round(sum(_num(r.get("projected_gross_salary")) for r in results), 2),
-        "projected_total_deductions": round(sum(_num(r.get("total_deductions")) for r in results), 2),
+        "projected_total_gross": money(sum(_num(r.get("projected_gross_salary")) for r in results)),
+        "projected_total_deductions": money(sum(_num(r.get("total_deductions")) for r in results)),
         "projected_total_net": projected_total_net,
-        "projected_total_net_variance": round(projected_total_net - total_net, 2),
+        "projected_total_net_variance": money(projected_total_net - total_net),
         "employees": results,
     }
 
@@ -1578,15 +1567,15 @@ async def upsert_salary_package(
         "month": month,
         "salary_type": (payload.salary_type or "MONTHLY").upper(),
         "attendance_required": payload.attendance_required,
-        "basic_salary": round(_num(payload.basic_salary), 2),
-        "daily_rate": round(_num(payload.daily_rate), 2),
-        "weekly_rate": round(_num(payload.weekly_rate), 2),
-        "contract_amount": round(_num(payload.contract_amount), 2),
-        "overtime_rate": round(_num(payload.overtime_rate), 2),
-        "allowance": round(_num(payload.allowance), 2),
+        "basic_salary": money(_num(payload.basic_salary)),
+        "daily_rate": money(_num(payload.daily_rate)),
+        "weekly_rate": money(_num(payload.weekly_rate)),
+        "contract_amount": money(_num(payload.contract_amount)),
+        "overtime_rate": money(_num(payload.overtime_rate)),
+        "allowance": money(_num(payload.allowance)),
         "allowance_type": (payload.allowance_type or "FIXED").upper(),
-        "epf_rate": round(_num(payload.epf_rate), 2),
-        "etf_rate": round(_num(payload.etf_rate), 2),
+        "epf_rate": money(_num(payload.epf_rate)),
+        "etf_rate": money(_num(payload.etf_rate)),
         "epf_base": (payload.epf_base or "ADJUSTED").upper(),
         "salary_components": [c.model_dump() for c in payload.salary_components] if payload.salary_components else [],
         "notes": (payload.notes or "").strip() or None,
@@ -1633,7 +1622,7 @@ async def update_salary_package(
     numeric = ["basic_salary", "daily_rate", "weekly_rate", "contract_amount", "overtime_rate", "allowance", "epf_rate", "etf_rate"]
     for k in numeric:
         if k in updates:
-            updates[k] = round(float(updates[k]), 2)
+            updates[k] = money(float(updates[k]))
     for k in ("salary_type", "allowance_type", "epf_base"):
         if updates.get(k):
             updates[k] = updates[k].upper()

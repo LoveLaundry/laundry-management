@@ -9,6 +9,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import (
@@ -314,9 +315,9 @@ async def execute_import(
                 "quantity_damaged": rec["qty_damaged"],
                 "rate": rate,
                 "cost": cost,
-                "line_total": round(qty * rate, 2),
-                "line_cost": round(qty * cost, 2),
-                "line_profit": round(qty * (rate - cost), 2),
+                "line_total": money(qty * rate),
+                "line_cost": money(qty * cost),
+                "line_profit": money(qty * (rate - cost)),
                 "status": "RECEIVED",
                 "notes": rec["notes"] or None,
             })
@@ -332,10 +333,10 @@ async def execute_import(
             "import_batch_id": batch_id,
             "items": items,
             "item_ids": [it["item_id"] for it in items if it.get("item_id")],
-            "total_quantity": round(sum(_num(i["quantity_washed"]) or _num(i["quantity_received"]) for i in items), 2),
-            "total_amount": round(sum(_num(i["line_total"]) for i in items), 2),
-            "total_cost": round(sum(_num(i["line_cost"]) for i in items), 2),
-            "total_profit": round(sum(_num(i["line_profit"]) for i in items), 2),
+            "total_quantity": money(sum(_num(i["quantity_washed"]) or _num(i["quantity_received"]) for i in items)),
+            "total_amount": money(sum(_num(i["line_total"]) for i in items)),
+            "total_cost": money(sum(_num(i["line_cost"]) for i in items)),
+            "total_profit": money(sum(_num(i["line_profit"]) for i in items)),
             "notes": None,
             "created_at": now,
             "updated_at": now,

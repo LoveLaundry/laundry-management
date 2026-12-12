@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Query
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import (
     assert_same_laundry,
@@ -117,54 +118,45 @@ def _prorate_monthly_salary(calculation: dict, month_days: int, covered_days: in
     ratio = covered_days / month_days
     if calculation.get("salary_type") == "MONTHLY":
         if not calculation.get("attendance_required"):
-            calculation["base_salary_for_period"] = round(
-                _num(calculation.get("basic_salary")) * ratio, 2
-            )
+            calculation["base_salary_for_period"] = money(
+                _num(calculation.get("basic_salary")) * ratio)
         if not calculation.get("attendance_required") or calculation.get("allowance_type") == "FIXED":
-            calculation["allowance_for_period"] = round(
-                _num(calculation.get("allowance")) * ratio, 2
-            )
+            calculation["allowance_for_period"] = money(
+                _num(calculation.get("allowance")) * ratio)
 
         for component in calculation.get("components", []):
-            component["amount"] = round(_num(component.get("amount")) * ratio, 2)
-        calculation["bonus"] = round(_num(calculation.get("bonus")) * ratio, 2)
-        calculation["other_payments"] = round(_num(calculation.get("other_payments")) * ratio, 2)
-        calculation["other_deductions"] = round(_num(calculation.get("other_deductions")) * ratio, 2)
+            component["amount"] = money(_num(component.get("amount")) * ratio)
+        calculation["bonus"] = money(_num(calculation.get("bonus")) * ratio)
+        calculation["other_payments"] = money(_num(calculation.get("other_payments")) * ratio)
+        calculation["other_deductions"] = money(_num(calculation.get("other_deductions")) * ratio)
 
         epf_basis = _num(calculation.get("epf_basis"))
         if calculation.get("epf_base") == "FULL":
             epf_basis = _num(calculation.get("basic_salary")) * ratio
         elif not calculation.get("attendance_required"):
             epf_basis = _num(calculation.get("base_salary_for_period"))
-        calculation["epf_basis"] = round(epf_basis, 2)
-        calculation["epf_employee"] = round(epf_basis * _num(calculation.get("epf_rate")) / 100, 2)
-        calculation["epf_employer"] = round(epf_basis * _num(calculation.get("epf_rate")) / 100, 2)
-        calculation["etf_employer"] = round(epf_basis * _num(calculation.get("etf_rate")) / 100, 2)
+        calculation["epf_basis"] = money(epf_basis)
+        calculation["epf_employee"] = money(epf_basis * _num(calculation.get("epf_rate")) / 100)
+        calculation["epf_employer"] = money(epf_basis * _num(calculation.get("epf_rate")) / 100)
+        calculation["etf_employer"] = money(epf_basis * _num(calculation.get("etf_rate")) / 100)
 
-    calculation["gross_salary"] = round(
+    calculation["gross_salary"] = money(
         _num(calculation.get("base_salary_for_period"))
         + _num(calculation.get("overtime_pay"))
         + _num(calculation.get("extra_work_total"))
         + _num(calculation.get("allowance_for_period"))
         + _num(calculation.get("bonus"))
-        + _num(calculation.get("other_payments")),
-        2,
-    )
-    calculation["total_deductions"] = round(
+        + _num(calculation.get("other_payments")))
+    calculation["total_deductions"] = money(
         _num(calculation.get("epf_employee"))
         + _num(calculation.get("advance_deductions"))
-        + _num(calculation.get("other_deductions")),
-        2,
-    )
-    calculation["net_salary"] = round(
-        calculation["gross_salary"] - calculation["total_deductions"], 2
-    )
-    calculation["salary_expense"] = round(
+        + _num(calculation.get("other_deductions")))
+    calculation["net_salary"] = money(
+        calculation["gross_salary"] - calculation["total_deductions"])
+    calculation["salary_expense"] = money(
         calculation["gross_salary"]
         + _num(calculation.get("epf_employer"))
-        + _num(calculation.get("etf_employer")),
-        2,
-    )
+        + _num(calculation.get("etf_employer")))
     return calculation
 
 
@@ -272,10 +264,10 @@ async def _salary_expense_summary(
             "bonus", "other_payments", "extra_work_total", "epf_employer", "etf_employer",
             "gross_salary", "salary_expense",
         ):
-            employee[key] = round(employee[key], 2)
+            employee[key] = money(employee[key])
     employee_rows.sort(key=lambda row: row["employee_name"].casefold())
     return {
-        "salary_expense_total": round(sum(row["salary_expense"] for row in employee_rows), 2),
+        "salary_expense_total": money(sum(row["salary_expense"] for row in employee_rows)),
         "employees": employee_rows,
         "period_details": period_details,
     }
@@ -287,13 +279,13 @@ async def _master_report_data(
     expenses = await _dec_expenses(
         _scope({"date": {"$gte": start_date, "$lte": end_date}}, laundry_id)
     )
-    other_expenses = round(sum(_num(e.get("amount")) for e in expenses), 2)
+    other_expenses = money(sum(_num(e.get("amount")) for e in expenses))
     payroll = await _salary_expense_summary(
         date_type.fromisoformat(start_date),
         date_type.fromisoformat(end_date),
         laundry_id=laundry_id,
     )
-    total_expenses = round(other_expenses + payroll["salary_expense_total"], 2)
+    total_expenses = money(other_expenses + payroll["salary_expense_total"])
     return {
         "source_of_truth": MASTER_FINANCIALS_SOURCE,
         "other_expense_total": other_expenses,
@@ -382,12 +374,12 @@ def _summaries_from_transactions(txns: list) -> tuple[list, list]:
 
     hotel_rows = []
     for hotel in hotels.values():
-        hotel["total_quantity"] = round(hotel["total_quantity"], 2)
-        hotel["total_revenue"] = round(hotel["total_revenue"], 2)
-        hotel["total_cost"] = round(hotel["total_cost"], 2)
-        hotel["gross_profit"] = round(hotel["total_revenue"] - hotel["total_cost"], 2)
+        hotel["total_quantity"] = money(hotel["total_quantity"])
+        hotel["total_revenue"] = money(hotel["total_revenue"])
+        hotel["total_cost"] = money(hotel["total_cost"])
+        hotel["gross_profit"] = money(hotel["total_revenue"] - hotel["total_cost"])
         hotel["items"] = [
-            {"item_name": k, "quantity": round(v, 2)}
+            {"item_name": k, "quantity": money(v)}
             for k, v in sorted(hotel["items"].items(), key=lambda kv: kv[1], reverse=True)
         ]
         hotel_rows.append(hotel)
@@ -395,10 +387,10 @@ def _summaries_from_transactions(txns: list) -> tuple[list, list]:
 
     item_rows = []
     for row in items.values():
-        row["total_quantity"] = round(row["total_quantity"], 2)
-        row["total_revenue"] = round(row["total_revenue"], 2)
-        row["total_cost"] = round(row["total_cost"], 2)
-        row["gross_profit"] = round(row["total_revenue"] - row["total_cost"], 2)
+        row["total_quantity"] = money(row["total_quantity"])
+        row["total_revenue"] = money(row["total_revenue"])
+        row["total_cost"] = money(row["total_cost"])
+        row["gross_profit"] = money(row["total_revenue"] - row["total_cost"])
         row["client_count"] = len(row["clients"])
         row["clients"] = sorted(row["clients"])
         item_rows.append(row)
@@ -439,11 +431,11 @@ async def profit_loss_report(
         exp_query["date"] = {**exp_query.get("date", {}), "$lte": end_date}
     expenses = await _dec_expenses(_scope(exp_query, laundry_id))
 
-    total_revenue = round(sum(_num(t.get("total_amount")) for t in txns), 2)
-    total_cogs = round(sum(_num(t.get("total_cost")) for t in txns), 2)
-    gross_profit = round(total_revenue - total_cogs, 2)
-    total_expenses = round(sum(_num(e.get("amount")) for e in expenses), 2)
-    net_profit = round(gross_profit - total_expenses, 2)
+    total_revenue = money(sum(_num(t.get("total_amount")) for t in txns))
+    total_cogs = money(sum(_num(t.get("total_cost")) for t in txns))
+    gross_profit = money(total_revenue - total_cogs)
+    total_expenses = money(sum(_num(e.get("amount")) for e in expenses))
+    net_profit = money(gross_profit - total_expenses)
 
     # Revenue by customer
     by_customer: dict = {}
@@ -454,7 +446,7 @@ async def profit_loss_report(
         rec["value"] += _num(t.get("total_amount"))
         rec["name"] = t.get("customer_name") or rec["name"]
     revenue_by_customer = [
-        {"name": rec["name"], "value": round(rec["value"], 2)}
+        {"name": rec["name"], "value": money(rec["value"])}
         for rec in sorted(by_customer.values(), key=lambda x: x["value"], reverse=True)
     ]
 
@@ -494,7 +486,7 @@ async def profit_loss_report(
             rec = by_category.setdefault(name, 0.0)
             rec += _num(it.get("line_total"))
     revenue_by_category = [
-        {"name": k, "value": round(v, 2)}
+        {"name": k, "value": money(v)}
         for k, v in sorted(by_category.items(), key=lambda x: x[1], reverse=True)
     ]
 
@@ -510,7 +502,7 @@ async def profit_loss_report(
             name = decrypt_dict(cat_doc, CAT_SENSITIVE).get("name") if cat_doc else "Uncategorized"
         by_exp_cat[name] = by_exp_cat.get(name, 0.0) + _num(e.get("amount"))
     expenses_by_category = [
-        {"name": k, "value": round(v, 2)}
+        {"name": k, "value": money(v)}
         for k, v in sorted(by_exp_cat.items(), key=lambda x: x[1], reverse=True)
     ]
 
@@ -540,18 +532,18 @@ async def daily_report(
 
     laundry_id = _resolve_laundry(current_user)
     txns = await _dec_transactions(_scope({"transaction_date": selected_date}, laundry_id))
-    total_qty = round(sum(_num(t.get("total_quantity")) for t in txns), 2)
-    revenue = round(sum(_num(t.get("total_amount")) for t in txns), 2)
-    cogs = round(sum(_num(t.get("total_cost")) for t in txns), 2)
+    total_qty = money(sum(_num(t.get("total_quantity")) for t in txns))
+    revenue = money(sum(_num(t.get("total_amount")) for t in txns))
+    cogs = money(sum(_num(t.get("total_cost")) for t in txns))
     expenses = await _dec_expenses(_scope({"date": selected_date}, laundry_id))
-    other_expenses = round(sum(_num(e.get("amount")) for e in expenses), 2)
+    other_expenses = money(sum(_num(e.get("amount")) for e in expenses))
     payroll = await _salary_expense_summary(
         date_type.fromisoformat(selected_date),
         date_type.fromisoformat(selected_date),
         laundry_id=laundry_id,
     )
-    total_expenses = round(other_expenses + payroll["salary_expense_total"], 2)
-    net_profit = round(revenue - cogs - total_expenses, 2)
+    total_expenses = money(other_expenses + payroll["salary_expense_total"])
+    net_profit = money(revenue - cogs - total_expenses)
     return {
         "date": selected_date,
         "transactions": len(txns),
@@ -561,7 +553,7 @@ async def daily_report(
         "salary_expense_total": payroll["salary_expense_total"],
         "salary_expenses": payroll["employees"],
         "total_expenses": total_expenses,
-        "gross_profit": round(revenue - cogs, 2),
+        "gross_profit": money(revenue - cogs),
         "net_profit": net_profit,
     }
 
@@ -597,10 +589,10 @@ async def range_report(
         txns = await _dec_transactions(_scope({"transaction_date": current_str}, laundry_id))
         expenses = await _dec_expenses(_scope({"date": current_str}, laundry_id))
 
-        daily_revenue = round(sum(_num(t.get("total_amount")) for t in txns), 2)
-        daily_cogs = round(sum(_num(t.get("total_cost")) for t in txns), 2)
-        daily_expenses = round(sum(_num(e.get("amount")) for e in expenses), 2)
-        daily_quantity = round(sum(_num(t.get("total_quantity")) for t in txns), 2)
+        daily_revenue = money(sum(_num(t.get("total_amount")) for t in txns))
+        daily_cogs = money(sum(_num(t.get("total_cost")) for t in txns))
+        daily_expenses = money(sum(_num(e.get("amount")) for e in expenses))
+        daily_quantity = money(sum(_num(t.get("total_quantity")) for t in txns))
 
         total_revenue += daily_revenue
         total_cogs += daily_cogs
@@ -614,8 +606,8 @@ async def range_report(
                 "total_quantity": daily_quantity,
                 "total_revenue": daily_revenue,
                 "total_expenses": daily_expenses,
-                "gross_profit": round(daily_revenue - daily_cogs, 2),
-                "net_profit": round(daily_revenue - daily_cogs - daily_expenses, 2),
+                "gross_profit": money(daily_revenue - daily_cogs),
+                "net_profit": money(daily_revenue - daily_cogs - daily_expenses),
             }
         )
         current += timedelta(days=1)
@@ -625,11 +617,11 @@ async def range_report(
         "end_date": end.isoformat(),
         "days": len(daily_rows),
         "transactions": sum(row["transactions"] for row in daily_rows),
-        "total_quantity": round(total_quantity, 2),
-        "total_revenue": round(total_revenue, 2),
-        "total_expenses": round(total_expenses, 2),
-        "gross_profit": round(total_revenue - total_cogs, 2),
-        "net_profit": round(total_revenue - total_cogs - total_expenses, 2),
+        "total_quantity": money(total_quantity),
+        "total_revenue": money(total_revenue),
+        "total_expenses": money(total_expenses),
+        "gross_profit": money(total_revenue - total_cogs),
+        "net_profit": money(total_revenue - total_cogs - total_expenses),
         "daily": daily_rows,
     }
 
@@ -649,17 +641,17 @@ async def monthly_report(
     query = {"transaction_date": {"$gte": start, "$lt": end}}
     laundry_id = _resolve_laundry(current_user)
     txns = await _dec_transactions(_scope(query, laundry_id))
-    total_qty = round(sum(_num(t.get("total_quantity")) for t in txns), 2)
-    revenue = round(sum(_num(t.get("total_amount")) for t in txns), 2)
-    cogs = round(sum(_num(t.get("total_cost")) for t in txns), 2)
+    total_qty = money(sum(_num(t.get("total_quantity")) for t in txns))
+    revenue = money(sum(_num(t.get("total_amount")) for t in txns))
+    cogs = money(sum(_num(t.get("total_cost")) for t in txns))
     expenses = await _dec_expenses(_scope({"date": {"$gte": start, "$lt": end}}, laundry_id))
-    other_expenses = round(sum(_num(e.get("amount")) for e in expenses), 2)
+    other_expenses = money(sum(_num(e.get("amount")) for e in expenses))
     payroll = await _salary_expense_summary(
         date_type.fromisoformat(start),
         date_type.fromisoformat(end) - timedelta(days=1),
         laundry_id=laundry_id,
     )
-    total_expenses = round(other_expenses + payroll["salary_expense_total"], 2)
+    total_expenses = money(other_expenses + payroll["salary_expense_total"])
 
     by_customer: dict = {}
     for t in txns:
@@ -668,7 +660,7 @@ async def monthly_report(
         rec["value"] += _num(t.get("total_amount"))
         rec["name"] = t.get("customer_name") or rec["name"]
     revenue_by_customer = [
-        {"name": rec["name"], "value": round(rec["value"], 2)}
+        {"name": rec["name"], "value": money(rec["value"])}
         for rec in sorted(by_customer.values(), key=lambda x: x["value"], reverse=True)
     ]
 
@@ -682,8 +674,8 @@ async def monthly_report(
         "salary_expense_total": payroll["salary_expense_total"],
         "salary_expenses": payroll["employees"],
         "total_expenses": total_expenses,
-        "gross_profit": round(revenue - cogs, 2),
-        "net_profit": round(revenue - cogs - total_expenses, 2),
+        "gross_profit": money(revenue - cogs),
+        "net_profit": money(revenue - cogs - total_expenses),
         "revenue_by_customer": revenue_by_customer,
     }
 
@@ -911,9 +903,9 @@ async def outstanding_report(
             result.append({
                 "customer_id": cid,
                 "customer_name": name,
-                "total_billed": round(billed, 2),
-                "total_paid": round(paid, 2),
-                "outstanding": round(outstanding, 2),
+                "total_billed": money(billed),
+                "total_paid": money(paid),
+                "outstanding": money(outstanding),
             })
     result.sort(key=lambda x: x["outstanding"], reverse=True)
     return result

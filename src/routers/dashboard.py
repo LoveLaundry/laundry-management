@@ -6,6 +6,7 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import match_stage, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import (
@@ -192,14 +193,14 @@ async def dashboard(
         _outstanding_advances_sum(laundry_id),
     )
 
-    today_revenue = round(_num(txn_by_date.get(today, {}).get("amount")), 2)
-    month_revenue = round(sum(v["amount"] for k, v in txn_by_date.items() if k.startswith(month_prefix)), 2)
-    six_month_revenue = round(sum(v["amount"] for k, v in txn_by_date.items() if k >= six_months_ago), 2)
-    total_pieces = round(sum(v["qty"] for v in txn_by_date.values()), 2)
-    total_expenses = round(sum(exp_by_date.values()), 2)
-    month_expenses = round(sum(a for k, a in exp_by_date.items() if k.startswith(month_prefix)), 2)
+    today_revenue = money(_num(txn_by_date.get(today, {}).get("amount")))
+    month_revenue = money(sum(v["amount"] for k, v in txn_by_date.items() if k.startswith(month_prefix)))
+    six_month_revenue = money(sum(v["amount"] for k, v in txn_by_date.items() if k >= six_months_ago))
+    total_pieces = money(sum(v["qty"] for v in txn_by_date.values()))
+    total_expenses = money(sum(exp_by_date.values()))
+    month_expenses = money(sum(a for k, a in exp_by_date.items() if k.startswith(month_prefix)))
 
-    net_profit = round(month_revenue - month_expenses, 2)
+    net_profit = money(month_revenue - month_expenses)
 
     # Monthly revenue & expenses (last 6 months)
     monthly_revenue = []
@@ -209,10 +210,10 @@ async def dashboard(
         ref = add_months(date.fromisoformat(today), -i)
         prefix = ref.strftime("%Y-%m")
         label = ref.strftime("%b")
-        rev = round(sum(v["amount"] for k, v in txn_by_date.items() if k.startswith(prefix)), 2)
-        exp = round(sum(a for k, a in exp_by_date.items() if k.startswith(prefix)), 2)
+        rev = money(sum(v["amount"] for k, v in txn_by_date.items() if k.startswith(prefix)))
+        exp = money(sum(a for k, a in exp_by_date.items() if k.startswith(prefix)))
         monthly_revenue.append({"month": label, "revenue": rev, "expenses": exp})
-        monthly_profit.append({"month": label, "profit": round(rev - exp, 2)})
+        monthly_profit.append({"month": label, "profit": money(rev - exp)})
 
     # Outstanding payments (billed - paid per customer)
     outstanding = sum(max(billed_map.get(cid, 0.0) - paid_map.get(cid, 0.0), 0.0) for cid in set(billed_map) | set(paid_map))
@@ -232,11 +233,11 @@ async def dashboard(
                     except (ValueError, KeyError):
                         name_cache[cid] = None
         name = (name_cache.get(cid) or "Unknown").strip() or "Unknown"
-        top_customers.append({"name": name, "revenue": round(r.get("revenue") or 0, 2)})
+        top_customers.append({"name": name, "revenue": money(r.get("revenue") or 0)})
 
     # Top items by revenue
     top_items = [
-        {"name": rec["name"], "revenue": round(rec["revenue"], 2)}
+        {"name": rec["name"], "revenue": money(rec["revenue"])}
         for rec in sorted(by_item.values(), key=lambda x: x["revenue"], reverse=True)[:5]
     ]
 
@@ -252,7 +253,7 @@ async def dashboard(
                 cat = await expense_categories_collection().find_one(owned_filter(ObjectId(cid), laundry_id))
                 cat_name_cache[key] = decrypt_dict(cat, CAT_SENSITIVE).get("name") if cat else None
             name = cat_name_cache.get(key) or str(cid)
-        expense_breakdown.append({"category": name, "amount": round(r.get("amount") or 0, 2)})
+        expense_breakdown.append({"category": name, "amount": money(r.get("amount") or 0)})
 
     # Workforce stats
     present_today = sum(1 for a in att_today if (a.get("status") or "").upper() in ("PRESENT", "HALF_DAY"))
@@ -266,13 +267,13 @@ async def dashboard(
         "total_pieces": total_pieces,
         "total_customers": total_customers,
         "total_expenses": total_expenses,
-        "outstanding_payments": round(outstanding, 2),
+        "outstanding_payments": money(outstanding),
         "active_employees": active_employees,
         "present_today": present_today,
         "on_leave_today": on_leave_today,
         "draft_slips_month": draft_slips_month,
         "unpaid_slips_month": unpaid_slips_month,
-        "outstanding_advances": round(outstanding_advances, 2),
+        "outstanding_advances": money(outstanding_advances),
         "monthly_revenue": monthly_revenue,
         "monthly_profit": monthly_profit,
         "top_customers": top_customers,

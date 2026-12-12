@@ -58,6 +58,19 @@ async def log_audit(
     audit readers still key on, so a single write is readable from either
     convention. Returns ``True`` when the write succeeded; a failed write is
     logged (never silently swallowed) and returns ``False``.
+
+    0007 audit-log integrity (mirrors the bill-service writer):
+    ``action``/``entity_type`` are trimmed and required — a blank value
+    writes nothing and returns ``False`` instead of persisting a row no
+    reader can attribute. A present-but-blank ``entity_id`` is likewise
+    refused, while an explicit ``None`` is preserved: collection-level
+    events (e.g. attendance ``bulk-set``) pass ``None`` deliberately and
+    carry their identifying data in ``details``. The actor is trimmed and
+    never blank — missing/``None``/whitespace actors are recorded as
+    ``system`` (previously ``str(None)`` wrote the literal actor ``"None"``).
+    ``laundry_id`` is trimmed and only stamped when non-blank, so tenant
+    scoping never keys on a whitespace tenant. Non-dict ``details`` are
+    preserved under a ``value`` key rather than stored off-schema.
     """
     from datetime import datetime, timezone
     import logging
@@ -70,7 +83,29 @@ async def log_audit(
         if laundry_id is None:
             laundry_id = (session.get("laundry_id") or "").strip().lower() or None
     else:
-        auth_id = str(auth_id)
+        auth_id = "" if auth_id is None else str(auth_id)
+    actor = auth_id.strip() or "system"
+
+    clean_action = str(action or "").strip()
+    clean_entity_type = str(entity_type or "").strip()
+    if entity_id is None:
+        clean_entity_id = None
+    else:
+        clean_entity_id = str(entity_id).strip()
+    if not clean_action or not clean_entity_type or clean_entity_id == "":
+        logger.warning(
+            "Audit write refused (blank action/entity) action=%r entity_type=%r entity_id=%r",
+            action, entity_type, entity_id,
+        )
+        return False
+
+    clean_laundry_id = str(laundry_id or "").strip() or None
+    if details is None:
+        clean_details: dict = {}
+    elif isinstance(details, dict):
+        clean_details = details
+    else:
+        clean_details = {"value": details}
 
     if audit_collection is None:
         from .database.main_db import audit_logs_collection
@@ -80,19 +115,19 @@ async def log_audit(
     now = datetime.now(timezone.utc)
     entry = {
         # canonical
-        "auth_id": auth_id,
-        "action": action,
-        "entity_type": entity_type,
-        "entity_id": entity_id,
-        "details": details or {},
+        "auth_id": actor,
+        "action": clean_action,
+        "entity_type": clean_entity_type,
+        "entity_id": clean_entity_id,
+        "details": clean_details,
         "timestamp": now,
         # legacy aliases kept for readers that still key on them
-        "user_id": auth_id,
-        "entity": entity_type,
+        "user_id": actor,
+        "entity": clean_entity_type,
         "created_at": now,
     }
-    if laundry_id:
-        entry["laundry_id"] = laundry_id
+    if clean_laundry_id:
+        entry["laundry_id"] = clean_laundry_id
     try:
         await audit_collection.insert_one(entry)
         return True

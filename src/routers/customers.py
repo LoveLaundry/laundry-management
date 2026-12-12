@@ -5,6 +5,7 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import (
@@ -129,10 +130,10 @@ async def customer_summary(
         result.append({
             **rec,
             "total_transactions": txn_count.get(cid, 0),
-            "total_revenue": round(billed, 2),
-            "total_items": round(qty_map.get(cid, 0), 2),
-            "total_paid": round(paid, 2),
-            "outstanding_payments": round(max(billed - paid, 0), 2),
+            "total_revenue": money(billed),
+            "total_items": money(qty_map.get(cid, 0)),
+            "total_paid": money(paid),
+            "outstanding_payments": money(max(billed - paid, 0)),
         })
     return result
 

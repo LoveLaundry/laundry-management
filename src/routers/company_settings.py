@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import (
@@ -388,7 +389,7 @@ async def electricity_meter_analytics(
                 summary[f"{meter_id}_cost"] = cost
                 summary[f"{meter_id}_amount_lkr"] = cost["amount_lkr"]
                 meter_amounts.append(cost["amount_lkr"])
-            summary["amount_lkr"] = round(sum(meter_amounts), 2) if meter_amounts else None
+            summary["amount_lkr"] = money(sum(meter_amounts)) if meter_amounts else None
 
         summary["total_units"] = round(
             summary["meter_1_units"] + summary["meter_2_units"], 3

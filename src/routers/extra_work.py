@@ -4,6 +4,7 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Query
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import (
@@ -58,7 +59,7 @@ async def create_category(
         "laundry_id": resolve_laundry_id(current_user),
         "name": payload.name.strip(),
         "description": (payload.description or "").strip() or None,
-        "rate": round(payload.rate, 2),
+        "rate": money(payload.rate),
         "calculation_method": payload.calculation_method,
         "unit": payload.unit,
         "is_active": payload.is_active,
@@ -87,7 +88,7 @@ async def update_category(
 
     updates = payload.model_dump(exclude_none=True)
     if "rate" in updates:
-        updates["rate"] = round(float(updates["rate"]), 2)
+        updates["rate"] = money(float(updates["rate"]))
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
@@ -165,7 +166,7 @@ async def create_record(
 
     amount = payload.amount
     if amount == 0 and payload.units > 0:
-        amount = round(payload.units * cat.get("rate", 0), 2)
+        amount = money(payload.units * cat.get("rate", 0))
 
     doc = {
         "laundry_id": laundry_id,
@@ -173,9 +174,9 @@ async def create_record(
         "category_id": payload.category_id,
         "category_name": cat.get("name"),
         "date": payload.date.isoformat(),
-        "units": round(payload.units, 2),
+        "units": money(payload.units),
         "rate": cat.get("rate", 0),
-        "amount": round(amount, 2),
+        "amount": money(amount),
         "notes": (payload.notes or "").strip() or None,
         "created_by": str(current_user.get("user_id", "")),
         "created_at": datetime.now(timezone.utc),
@@ -204,9 +205,9 @@ async def update_record(
     if "date" in updates and updates["date"] is not None:
         updates["date"] = updates["date"].isoformat() if hasattr(updates["date"], "isoformat") else updates["date"]
     if "amount" in updates:
-        updates["amount"] = round(float(updates["amount"]), 2)
+        updates["amount"] = money(float(updates["amount"]))
     if "units" in updates:
-        updates["units"] = round(float(updates["units"]), 2)
+        updates["units"] = money(float(updates["units"]))
 
     if len(updates) > 0:
         await extra_work_records_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})

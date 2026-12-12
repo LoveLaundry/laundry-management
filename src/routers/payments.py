@@ -4,6 +4,7 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import payments_collection, customers_collection
@@ -76,7 +77,7 @@ async def create_payment(
     doc = {
         "customer_id": payload.customer_id,
         "customer_name": customer_name,
-        "amount": round(payload.amount, 2),
+        "amount": money(payload.amount),
         "payment_date": payload.payment_date.isoformat(),
         "payment_method": payload.payment_method,
         "reference": (payload.reference or "").strip() or None,

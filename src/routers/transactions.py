@@ -5,6 +5,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import customers_collection, items_collection, transactions_collection
@@ -66,8 +67,8 @@ async def _build_item(item: dict, source: str, laundry_id: str | None = None) ->
     qty = _billed_qty(item)
     rate = _num(item.get("rate"))
     cost = _num(item.get("cost"))
-    line_total = round(qty * rate, 2)
-    line_cost = round(qty * cost, 2)
+    line_total = money(qty * rate)
+    line_cost = money(qty * cost)
 
     return {
         "item_id": item_id,
@@ -84,7 +85,7 @@ async def _build_item(item: dict, source: str, laundry_id: str | None = None) ->
         "cost": cost,
         "line_total": line_total,
         "line_cost": line_cost,
-        "line_profit": round(line_total - line_cost, 2),
+        "line_profit": money(line_total - line_cost),
         "status": item.get("status") or "RECEIVED",
         "notes": (item.get("notes") or "").strip() or None,
     }
@@ -120,9 +121,9 @@ async def _recompute_item_stats(item_id: str):
     await items_collection().update_one(
         {"_id": ObjectId(item_id)},
         {"$set": {
-            "total_quantity": round(total_qty, 2),
-            "total_revenue": round(total_rev, 2),
-            "total_cost": round(total_cost, 2),
+            "total_quantity": money(total_qty),
+            "total_revenue": money(total_rev),
+            "total_cost": money(total_cost),
         }},
     )
 
@@ -160,10 +161,10 @@ async def _store_transaction(txn: dict, current_user: dict, laundry_id: str) -> 
     if not customer_name:
         raise BadRequestError("A valid customer is required")
 
-    total_qty = round(sum(_billed_qty(i) for i in items), 2)
-    total_amount = round(sum(_num(i.get("line_total")) for i in items), 2)
-    total_cost = round(sum(_num(i.get("line_cost")) for i in items), 2)
-    total_profit = round(total_amount - total_cost, 2)
+    total_qty = money(sum(_billed_qty(i) for i in items))
+    total_amount = money(sum(_num(i.get("line_total")) for i in items))
+    total_cost = money(sum(_num(i.get("line_cost")) for i in items))
+    total_profit = money(total_amount - total_cost)
 
     now = datetime.now(timezone.utc)
     raw_date = txn.get("transaction_date") or now.date().isoformat()
@@ -221,7 +222,7 @@ async def bulk_create_transactions(
         "bulk_create",
         "transaction",
         None,
-        details={"count": len(created), "total_amount": round(sum(t["total_amount"] for t in created), 2)},
+        details={"count": len(created), "total_amount": money(sum(t["total_amount"] for t in created))},
     )
     await idempotency.mark_processed(request, user_id, "transactions_bulk", None)
     return created
@@ -317,10 +318,10 @@ async def update_transaction(
     if "items" in data and data["items"] is not None:
         updates["items"] = [await _build_item(i.model_dump(), "MANUAL") for i in data["items"]]
         updates["item_ids"] = [it["item_id"] for it in updates["items"] if it.get("item_id")]
-        updates["total_quantity"] = round(sum(_billed_qty(i) for i in updates["items"]), 2)
-        updates["total_amount"] = round(sum(_num(i.get("line_total")) for i in updates["items"]), 2)
-        updates["total_cost"] = round(sum(_num(i.get("line_cost")) for i in updates["items"]), 2)
-        updates["total_profit"] = round(updates["total_amount"] - updates["total_cost"], 2)
+        updates["total_quantity"] = money(sum(_billed_qty(i) for i in updates["items"]))
+        updates["total_amount"] = money(sum(_num(i.get("line_total")) for i in updates["items"]))
+        updates["total_cost"] = money(sum(_num(i.get("line_cost")) for i in updates["items"]))
+        updates["total_profit"] = money(updates["total_amount"] - updates["total_cost"])
     if "customer_name" in updates and updates["customer_name"]:
         updates["customer_name"] = (updates["customer_name"] or "").strip()
     updates["updated_at"] = datetime.now(timezone.utc)
