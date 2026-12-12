@@ -27,6 +27,9 @@ from src.routers import holidays as hol_router
 from src.routers import extra_work as ew_router
 from src.routers import advances as adv_router
 from src.routers import salary as sal_router
+from src.routers import salary_attendance, salary_calc, salary_common, salary_packages, salary_slips
+
+SALARY_MODULES = (salary_common, salary_calc, salary_slips, salary_attendance, salary_packages)
 
 LAUNDRY_A = "acme"
 LAUNDRY_B = "other"
@@ -55,12 +58,14 @@ def db(monkeypatch):
     bind(hol_router, "holidays_collection")
     bind(ew_router, "extra_work_categories_collection", "extra_work_records_collection", "employees_collection")
     bind(adv_router, "salary_advances_collection", "employees_collection")
-    bind(sal_router, "employees_collection", "attendance_collection", "salary_slips_collection",
-         "salary_advances_collection", "salary_packages_collection", "holidays_collection",
-         "extra_work_records_collection", "extra_work_categories_collection",
-         "company_settings_collection", "salaries_collection")
-    for mod in (emp_router, hol_router, ew_router, adv_router, sal_router):
-        monkeypatch.setattr(mod, "log_audit", AsyncMock())
+    for mod in SALARY_MODULES:
+        for name in ("employees_collection", "attendance_collection", "salary_slips_collection",
+                     "salary_advances_collection", "salary_packages_collection", "holidays_collection",
+                     "extra_work_records_collection", "extra_work_categories_collection",
+                     "company_settings_collection", "salaries_collection"):
+            monkeypatch.setattr(mod, name, (lambda coll=name: client["main"][coll]), raising=False)
+    for mod in (emp_router, hol_router, ew_router, adv_router, *SALARY_MODULES):
+        monkeypatch.setattr(mod, "log_audit", AsyncMock(), raising=False)
     return client["main"]
 
 

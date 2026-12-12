@@ -31,7 +31,10 @@ from src.tenancy import (
 )
 from src.routers import payments as pay_router
 from src.routers import salary as salary_router
+from src.routers import salary_attendance, salary_calc, salary_common, salary_packages, salary_slips
 from src.routers import transactions as txn_router
+
+SALARY_MODULES = (salary_common, salary_calc, salary_slips, salary_attendance, salary_packages)
 
 LAUNDRY_A = "acme"
 LAUNDRY_B = "other"
@@ -110,10 +113,12 @@ def db(monkeypatch):
 
     bind(txn_router, "transactions_collection", "customers_collection", "items_collection")
     bind(pay_router, "payments_collection", "customers_collection")
-    bind(salary_router, "salary_slips_collection")
+    for mod in SALARY_MODULES:
+        monkeypatch.setattr(mod, "salary_slips_collection", (lambda coll="salary_slips_collection": client["main"][coll]), raising=False)
     monkeypatch.setattr(txn_router, "log_audit", AsyncMock())
     monkeypatch.setattr(pay_router, "log_audit", AsyncMock())
-    monkeypatch.setattr(salary_router, "log_audit", AsyncMock())
+    for mod in SALARY_MODULES:
+        monkeypatch.setattr(mod, "log_audit", AsyncMock(), raising=False)
     return client["main"]
 
 
