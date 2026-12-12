@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import categories_collection, items_collection, transactions_collection
 from ..models import CategoryCreate, CategoryUpdate, ItemCreate, ItemUpdate
 from ..crypto_helper import get_search_token, encrypt_dict, decrypt_dict, encrypt_fields_for_update

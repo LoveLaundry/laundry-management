@@ -6,9 +6,9 @@ from fastapi import APIRouter, Depends, Query
 
 from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import salary_advances_collection, employees_collection
-from ..models import AdvanceCreate, AdvanceUpdate, AdvanceDeduct
+from ..models import AdvanceCreate, AdvanceUpdate
 from ..router_utils import serialize, log_audit
 from ..error_responses import NotFoundError, BadRequestError, ConflictError
 
@@ -126,7 +126,6 @@ async def update_advance(
         updates["date"] = updates["date"].isoformat() if hasattr(updates["date"], "isoformat") else updates["date"]
     if "amount" in updates:
         updates["amount"] = money(float(updates["amount"]))
-        original = existing.get("amount", 0)
         deducted = existing.get("total_deducted", 0)
         updates["outstanding"] = money(updates["amount"] - deducted)
     updates["updated_at"] = datetime.now(timezone.utc)

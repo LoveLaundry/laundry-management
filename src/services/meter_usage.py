@@ -38,7 +38,6 @@ def _linear_regression(values):
     if sxx == 0:
         return None
     slope = sxy / sxx
-    intercept = mean_y - slope * mean_x
     r_squared = (sxy * sxy) / (sxx * syy) if sxx and syy else 1.0
     return {
         "kwh_per_day": _round(slope),

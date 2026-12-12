@@ -23,7 +23,6 @@ import inspect
 import pytest
 from fastapi import HTTPException
 
-from src import auth_helper
 from src.auth_helper import ROLE_CAPABILITIES, require_capability
 
 # ---------------------------------------------------------------------------
@@ -276,7 +275,6 @@ def _flat(dependant) -> str:
 def _all_mutating_routes():
     from fastapi.routing import APIRoute
 
-    import src.main as main
 
     from src.routers import routers
 
@@ -321,7 +319,7 @@ def test_sweep_is_not_vacuous():
 def test_audit_endpoint_requires_admin():
     from src.routers import dashboard
 
-    dep = require_capability("management:read")
+    require_capability("management:read")
     # STAFF holds management:read, so the handler must add its own role gate.
     # We assert the handler source references the write-capability check.
     src = inspect.getsource(dashboard.list_audit_logs)

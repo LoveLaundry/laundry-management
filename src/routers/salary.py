@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import (
     employees_collection,
     salary_slips_collection,
@@ -318,7 +318,6 @@ async def _calculate_period_salary(
     edt = date_cls.fromisoformat(end_date)
     if edt < sdt:
         raise BadRequestError("Period end must be after period start")
-    num_days = (edt - sdt).days + 1
 
     joined_date_str = emp.get("joined_date")
     leaving_date_str = emp.get("leaving_date")

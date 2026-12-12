@@ -1,6 +1,5 @@
 import asyncio
-from datetime import date, datetime, timezone
-from datetime import timedelta
+from datetime import date, datetime
 from typing import Optional
 
 from bson import ObjectId
@@ -12,8 +11,6 @@ from ..tenancy import match_stage, owned_filter, resolve_laundry_id, scoped_quer
 from ..database.main_db import (
     audit_logs_collection,
     customers_collection,
-    items_collection,
-    categories_collection,
     transactions_collection,
     payments_collection,
     expenses_collection,

@@ -8,13 +8,12 @@ from typing import List, Optional
 
 logger = logging.getLogger(__name__)
 
-from bson import ObjectId
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
 from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, resolve_laundry_id, scoped_query
 from ..database.main_db import (
     customers_collection,
     items_collection,
@@ -22,7 +21,7 @@ from ..database.main_db import (
     transactions_collection,
     imports_collection,
 )
-from ..crypto_helper import encrypt_dict, decrypt_dict, get_search_token
+from ..crypto_helper import encrypt_dict, get_search_token
 from ..app_time import lkt_date_str
 from ..router_utils import serialize, log_audit
 
@@ -89,7 +88,6 @@ def _parse_rows_from_file(content: bytes, filename: str) -> List[dict]:
             return rows
     else:
         try:
-            import openpyxl
             from openpyxl import load_workbook
         except ImportError:
             return rows
@@ -99,7 +97,6 @@ def _parse_rows_from_file(content: bytes, filename: str) -> List[dict]:
         if not data:
             return rows
 
-    header = [str(c or "").strip().lower() for c in data[0]]
     for line in data[1:]:
         if not any(str(c or "").strip() for c in line):
             continue
@@ -283,7 +280,6 @@ async def execute_import(
     # Group into transactions by (date, customer, invoice)
     groups: dict = {}
     order: List[str] = []
-    success = 0
     for rec in valid_rows:
         key = (rec["date"], rec["customer_name"], rec["invoice_number"])
         if key not in groups:

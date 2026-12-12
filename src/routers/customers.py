@@ -1,5 +1,4 @@
 ﻿from datetime import datetime, timezone
-from decimal import Decimal
 from typing import Optional
 
 from bson import ObjectId
@@ -7,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import (
     customers_collection,
     customer_rates_collection,
@@ -87,8 +86,6 @@ async def customer_summary(
     current_user: dict = Depends(require_capability("customer:read")),
 ):
     """Per-customer totals for the customers grid."""
-    txn_sens = ["customer_name", "invoice_number", "items", "notes"]
-    pay_sens = ["customer_name", "reference", "notes"]
     laundry_id = resolve_laundry_id(current_user)
 
     # The only consumed fields (customer_id, total_amount, total_quantity) are

@@ -1,6 +1,5 @@
 """/api/health reports real DB reachability; /api/live stays cheap."""
 import asyncio
-import json
 
 import src.database.connection_manager as connection_manager
 from src.main import health, live

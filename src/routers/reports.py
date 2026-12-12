@@ -14,7 +14,6 @@ from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import (
     assert_same_laundry,
-    laundry_match,
     owned_filter,
     resolve_laundry_id,
     scoped_query,
@@ -22,14 +21,12 @@ from ..tenancy import (
 )
 from ..database.main_db import (
     employees_collection,
-    customers_collection,
     items_collection,
     categories_collection,
     transactions_collection,
     payments_collection,
     expenses_collection,
     expense_categories_collection,
-    salaries_collection,
     saved_reports_collection,
 )
 from ..crypto_helper import decrypt_dict

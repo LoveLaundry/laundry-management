@@ -1,7 +1,7 @@
 """Shared money module contract (Phase 3.13) — mirrors bill-service tests."""
 from decimal import Decimal
 
-from src.money import bill_totals, dec, item_line_total, money, q2, sum_amounts
+from src.money import bill_totals, item_line_total, money, q2, sum_amounts
 
 
 def test_q2_rounds_half_up():

@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query
+from ..tenancy import assert_same_laundry, laundry_match, resolve_laundry_id, scoped_query
 from ..database.main_db import customers_collection, items_collection, transactions_collection
 from ..models import TransactionCreate, TransactionUpdate
 from ..crypto_helper import get_search_token, encrypt_dict, decrypt_dict

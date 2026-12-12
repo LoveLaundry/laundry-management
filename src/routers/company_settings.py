@@ -13,7 +13,6 @@ from ..models import (
     CompanySettingsUpdate,
     ElectricityMeterReadingCreate,
     ElectricityMeterReadingUpdate,
-    LinenTransitionRules,
 )
 from ..router_utils import serialize, log_audit, parse_object_id
 from ..services.electricity_slabs import (

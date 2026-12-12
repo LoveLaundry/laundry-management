@@ -6,7 +6,6 @@ lists), and pre-tenancy documents without laundry_id read as LoveLaundry's.
 """
 import os
 import sys
-from datetime import date
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -23,7 +22,6 @@ if str(PROJECT_ROOT) not in sys.path:
 import pytest
 from mongomock_motor import AsyncMongoMockClient
 
-from src import tenancy
 from src.tenancy import (
     LOVE_LAUNDRY_ID,
     assert_same_laundry,
