@@ -594,6 +594,7 @@ async def calculate_salary(
     emp_oid = _parse_oid(employee_id, "employee")
     laundry_id = resolve_laundry_id(current_user)
     emp = await employees_collection().find_one({"_id": emp_oid})
+    assert_same_laundry(emp, laundry_id, "Employee")
     if not emp:
         raise NotFoundError("Employee", employee_id)
 
@@ -617,6 +618,7 @@ async def calculate_period_salary(
     emp_oid = _parse_oid(employee_id, "employee")
     laundry_id = resolve_laundry_id(current_user)
     emp = await employees_collection().find_one({"_id": emp_oid})
+    assert_same_laundry(emp, laundry_id, "Employee")
     if not emp:
         raise NotFoundError("Employee", employee_id)
 
@@ -709,6 +711,7 @@ async def create_salary_slip(
     emp_oid = _parse_oid(payload.employee_id, "employee")
     laundry_id = resolve_laundry_id(current_user)
     emp = await employees_collection().find_one({"_id": emp_oid})
+    assert_same_laundry(emp, laundry_id, "Employee")
     if not emp:
         raise NotFoundError("Employee", payload.employee_id)
 
@@ -967,7 +970,7 @@ async def update_salary_slip(
     updates["net_salary"] = net_salary
     updates["updated_at"] = datetime.now(timezone.utc)
 
-    await salary_slips_collection().update_one({"_id": oid}, {"$set": updates})
+    await salary_slips_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
     await log_audit(current_user,
         "update", "salary_slip", slip_id, details={"net": net_salary},
     )
@@ -1136,8 +1139,9 @@ async def bulk_set_attendance(
 ):
     _parse_oid(employee_id, "employee")
     laundry_id = resolve_laundry_id(current_user)
-    emp = await employees_collection().find_one({"_id": ObjectId(employee_id)}, {"attendance_required": 1})
-    if emp and emp.get("attendance_required") is False:
+    emp = await employees_collection().find_one({"_id": ObjectId(employee_id)}, {"attendance_required": 1, "laundry_id": 1})
+    assert_same_laundry(emp, laundry_id, "Employee")
+    if emp.get("attendance_required") is False:
         raise BadRequestError("Attendance is not required for this employee (fixed salary arrangement)")
     count = 0
     for d in dates:
@@ -1180,8 +1184,9 @@ async def bulk_day_attendance(
         if not rec.employee_id:
             continue
         _parse_oid(rec.employee_id, "employee")
-        emp = await employees_collection().find_one({"_id": ObjectId(rec.employee_id)}, {"attendance_required": 1})
-        if emp and emp.get("attendance_required") is False:
+        emp = await employees_collection().find_one({"_id": ObjectId(rec.employee_id)}, {"attendance_required": 1, "laundry_id": 1})
+        assert_same_laundry(emp, laundry_id, "Employee")
+        if emp.get("attendance_required") is False:
             raise BadRequestError("Attendance is not required for one or more selected employees (fixed salary arrangement)")
         status = (rec.status or "PRESENT").upper()
         doc = {
@@ -1251,6 +1256,7 @@ async def attendance_summary(
     holiday_dates = await _get_holiday_dates(start_date, end_date, laundry_id)
 
     emp = await employees_collection().find_one({"_id": _parse_oid(employee_id, "employee")})
+    assert_same_laundry(emp, laundry_id, "Employee")
     start_dt = date_cls.fromisoformat(start_date)
     end_dt = date_cls.fromisoformat(end_date)
     if emp:
@@ -1635,9 +1641,9 @@ async def update_salary_package(
         updates["salary_components"] = [c.model_dump() for c in updates["salary_components"]]
     updates["updated_at"] = datetime.now(timezone.utc)
 
-    await salary_packages_collection().update_one({"_id": oid}, {"$set": updates})
+    await salary_packages_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
     await log_audit(current_user, "update", "salary_package", package_id, details={})
-    updated = await salary_packages_collection().find_one({"_id": oid})
+    updated = await salary_packages_collection().find_one(owned_filter(oid, laundry_id))
     return serialize(updated, ["notes"])
 
 
@@ -1654,7 +1660,7 @@ async def delete_salary_package(
         raise NotFoundError("Salary package", package_id)
     if await _package_locked(str(existing.get("employee_id", "")), str(existing.get("month", "")), laundry_id):
         raise ConflictError("Salary for this month is already finalized for this employee")
-    await salary_packages_collection().delete_one({"_id": oid})
+    await salary_packages_collection().delete_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "delete", "salary_package", package_id, details={})
     return {"success": True}
 

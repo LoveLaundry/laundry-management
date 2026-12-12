@@ -91,7 +91,7 @@ async def update_category(
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
-        await extra_work_categories_collection().update_one({"_id": oid}, {"$set": updates})
+        await extra_work_categories_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
     await log_audit(current_user,
         "update", "extra_work_category", category_id, details={},
     )
@@ -209,7 +209,7 @@ async def update_record(
         updates["units"] = round(float(updates["units"]), 2)
 
     if len(updates) > 0:
-        await extra_work_records_collection().update_one({"_id": oid}, {"$set": updates})
+        await extra_work_records_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
     await log_audit(current_user,
         "update", "extra_work_record", record_id, details={"fields": list(updates.keys())},
     )
@@ -226,9 +226,10 @@ async def delete_record(
     laundry_id = resolve_laundry_id(current_user)
     oid = _parse_oid(record_id, "record")
     existing = await extra_work_records_collection().find_one({"_id": oid})
+    assert_same_laundry(existing, laundry_id, "Extra work record")
     if not existing:
         raise NotFoundError("Extra work record", record_id)
-    await extra_work_records_collection().delete_one({"_id": oid})
+    await extra_work_records_collection().delete_one(owned_filter(oid, laundry_id))
     await log_audit(current_user,
         "delete", "extra_work_record", record_id, details={},
     )

@@ -170,8 +170,8 @@ async def update_customer(
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
-        await customers_collection().update_one({"_id": oid}, {"$set": updates})
-    updated = await customers_collection().find_one({"_id": oid})
+        await customers_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
+    updated = await customers_collection().find_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "update", "customer", customer_id, details={"fields": list(payload.model_dump(exclude_none=True).keys())})
     return serialize(updated, SENSITIVE_FIELDS)
 

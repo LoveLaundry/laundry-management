@@ -93,7 +93,7 @@ async def delete_expense_category(
     assert_same_laundry(existing, laundry_id, "Category")
     if not existing:
         raise HTTPException(status_code=404, detail="Category not found")
-    await expense_categories_collection().update_one({"_id": oid}, {"$set": {"is_active": False, "updated_at": datetime.now(timezone.utc)}})
+    await expense_categories_collection().update_one(owned_filter(oid, laundry_id), {"$set": {"is_active": False, "updated_at": datetime.now(timezone.utc)}})
     await log_audit(current_user, "delete", "expense_category", category_id, details={})
     return {"success": True}
 
@@ -349,8 +349,8 @@ async def update_expense(
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
-        await expenses_collection().update_one({"_id": oid}, {"$set": updates})
-    updated = await expenses_collection().find_one({"_id": oid})
+        await expenses_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
+    updated = await expenses_collection().find_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "update", "expense", expense_id, details={})
     return serialize(updated, SENSITIVE_FIELDS)
 
@@ -368,6 +368,6 @@ async def delete_expense(
     assert_same_laundry(existing, laundry_id, "Expense")
     if not existing:
         raise HTTPException(status_code=404, detail="Expense not found")
-    await expenses_collection().delete_one({"_id": oid})
+    await expenses_collection().delete_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "delete", "expense", expense_id, details={})
     return {"success": True}

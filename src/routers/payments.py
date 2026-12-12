@@ -105,6 +105,6 @@ async def delete_payment(
     assert_same_laundry(existing, laundry_id, "Payment")
     if not existing:
         raise HTTPException(status_code=404, detail="Payment not found")
-    await payments_collection().delete_one({"_id": oid})
+    await payments_collection().delete_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "delete", "payment", payment_id, details={})
     return {"success": True}

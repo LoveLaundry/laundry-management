@@ -73,7 +73,9 @@ async def create_advance(
     current_user: dict = Depends(require_capability("salary:write")),
 ):
     emp_oid = _parse_oid(payload.employee_id, "employee")
+    laundry_id = resolve_laundry_id(current_user)
     emp = await employees_collection().find_one({"_id": emp_oid})
+    assert_same_laundry(emp, laundry_id, "Employee")
     if not emp:
         raise NotFoundError("Employee", payload.employee_id)
 
@@ -90,7 +92,7 @@ async def create_advance(
         "outstanding": round(payload.amount, 2),
         "status": "OUTSTANDING",
         "deductions": [],
-        "laundry_id": resolve_laundry_id(current_user),
+        "laundry_id": laundry_id,
         "created_by": str(current_user.get("user_id", "")),
         "created_at": datetime.now(timezone.utc),
         "updated_at": datetime.now(timezone.utc),
@@ -129,7 +131,7 @@ async def update_advance(
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
-        await salary_advances_collection().update_one({"_id": oid}, {"$set": updates})
+        await salary_advances_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
     await log_audit(current_user,
         "update", "advance", advance_id, details={},
     )

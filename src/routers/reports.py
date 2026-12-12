@@ -838,8 +838,8 @@ async def update_saved_report(
 
     updates["updated_by"] = str(current_user.get("user_id") or current_user.get("user_name") or "")
     updates["updated_at"] = datetime.now(timezone.utc)
-    await saved_reports_collection().update_one({"_id": oid}, {"$set": updates})
-    updated = await saved_reports_collection().find_one({"_id": oid})
+    await saved_reports_collection().update_one(_owned(oid, laundry_id), {"$set": updates})
+    updated = await saved_reports_collection().find_one(_owned(oid, laundry_id))
     await log_audit(current_user,
         "update",
         "saved_report",
