@@ -64,17 +64,27 @@ async def root():
     return {"service": "laundry-management", "status": "ok"}
 
 
+@app.get("/api/live")
+async def live():
+    """Cheap liveness probe — no I/O."""
+    return {"status": "ok"}
+
+
 @app.get("/api/health")
 async def health():
     from .database.connection_manager import ping
 
     main_ok = await ping("main")
+    rate_limiting = any(
+        getattr(m.cls, "__name__", "") == "RateLimitMiddleware"
+        for m in app.user_middleware
+    )
     return {
         "status": "ok" if main_ok else "degraded",
         "database": "main" if main_ok else "unreachable",
         "security": {
             "headers": True,
-            "rate_limiting": True,
+            "rate_limiting": rate_limiting,
         },
     }
 
