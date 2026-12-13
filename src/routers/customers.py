@@ -1,12 +1,12 @@
 ﻿from datetime import datetime, timezone
-from decimal import Decimal
 from typing import Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import (
     customers_collection,
     customer_rates_collection,
@@ -86,8 +86,6 @@ async def customer_summary(
     current_user: dict = Depends(require_capability("customer:read")),
 ):
     """Per-customer totals for the customers grid."""
-    txn_sens = ["customer_name", "invoice_number", "items", "notes"]
-    pay_sens = ["customer_name", "reference", "notes"]
     laundry_id = resolve_laundry_id(current_user)
 
     # The only consumed fields (customer_id, total_amount, total_quantity) are
@@ -129,10 +127,10 @@ async def customer_summary(
         result.append({
             **rec,
             "total_transactions": txn_count.get(cid, 0),
-            "total_revenue": round(billed, 2),
-            "total_items": round(qty_map.get(cid, 0), 2),
-            "total_paid": round(paid, 2),
-            "outstanding_payments": round(max(billed - paid, 0), 2),
+            "total_revenue": money(billed),
+            "total_items": money(qty_map.get(cid, 0)),
+            "total_paid": money(paid),
+            "outstanding_payments": money(max(billed - paid, 0)),
         })
     return result
 
@@ -170,8 +168,8 @@ async def update_customer(
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
-        await customers_collection().update_one({"_id": oid}, {"$set": updates})
-    updated = await customers_collection().find_one({"_id": oid})
+        await customers_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
+    updated = await customers_collection().find_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "update", "customer", customer_id, details={"fields": list(payload.model_dump(exclude_none=True).keys())})
     return serialize(updated, SENSITIVE_FIELDS)
 

@@ -1,9 +1,13 @@
 ﻿from datetime import datetime, timezone
+import logging
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..money import money
 from ..auth_helper import require_capability
 from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import employees_collection, salaries_collection, attendance_collection
@@ -69,15 +73,15 @@ async def create_employee(
         "phone": (payload.phone or "").strip() or None,
         "nic": (payload.nic or "").strip() or None,
         "salary_type": payload.salary_type,
-        "basic_salary": round(payload.basic_salary, 2),
-        "daily_rate": round(payload.daily_rate, 2),
-        "weekly_rate": round(payload.weekly_rate, 2),
-        "contract_amount": round(payload.contract_amount, 2),
-        "overtime_rate": round(payload.overtime_rate, 2),
-        "allowance": round(payload.allowance, 2),
+        "basic_salary": money(payload.basic_salary),
+        "daily_rate": money(payload.daily_rate),
+        "weekly_rate": money(payload.weekly_rate),
+        "contract_amount": money(payload.contract_amount),
+        "overtime_rate": money(payload.overtime_rate),
+        "allowance": money(payload.allowance),
         "allowance_type": (payload.allowance_type or "FIXED").upper(),
-        "epf_rate": round(payload.epf_rate, 2),
-        "etf_rate": round(payload.etf_rate, 2),
+        "epf_rate": money(payload.epf_rate),
+        "etf_rate": money(payload.etf_rate),
         "epf_base": (payload.epf_base or "ADJUSTED").upper(),
         "attendance_required": payload.attendance_required,
         "salary_components": [c.model_dump() for c in payload.salary_components],
@@ -105,7 +109,7 @@ async def create_employee(
             if n > max_emp_num:
                 max_emp_num = n
         except (ValueError, IndexError):
-            pass
+            logger.debug("non-fatal error suppressed", exc_info=True)
     doc["employee_code"] = f"EMP{max_emp_num + 1:03d}"
     encrypted = encrypt_dict(doc, SENSITIVE_FIELDS)
     result = await employees_collection().insert_one(encrypted)
@@ -134,7 +138,7 @@ async def update_employee(
         if key in ("joined_date", "leaving_date") and val is not None:
             updates[key] = val.isoformat() if hasattr(val, "isoformat") else val
         elif key in ("basic_salary", "daily_rate", "weekly_rate", "contract_amount", "overtime_rate", "epf_rate", "etf_rate", "allowance") and val is not None:
-            updates[key] = round(float(val), 2)
+            updates[key] = money(float(val))
         elif key == "allowance_type":
             updates[key] = val.upper()
         elif key == "epf_base":
@@ -153,8 +157,8 @@ async def update_employee(
         updates = encrypt_fields_for_update(existing, updates, SENSITIVE_FIELDS)
     updates["updated_at"] = datetime.now(timezone.utc)
     if len(updates) > 1:
-        await employees_collection().update_one({"_id": oid}, {"$set": updates})
-    updated = await employees_collection().find_one({"_id": oid})
+        await employees_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
+    updated = await employees_collection().find_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "update", "employee", employee_id, details={})
     return serialize(updated, SENSITIVE_FIELDS)
 
@@ -169,9 +173,10 @@ async def delete_employee(
         raise HTTPException(status_code=404, detail="Employee not found")
     laundry_id = resolve_laundry_id(current_user)
     existing = await employees_collection().find_one({"_id": oid})
+    assert_same_laundry(existing, laundry_id, "Employee")
     if not existing:
         raise HTTPException(status_code=404, detail="Employee not found")
-    await employees_collection().update_one({"_id": oid}, {"$set": {"is_active": False, "status": "INACTIVE", "updated_at": datetime.now(timezone.utc)}})
+    await employees_collection().update_one(owned_filter(oid, laundry_id), {"$set": {"is_active": False, "status": "INACTIVE", "updated_at": datetime.now(timezone.utc)}})
     await log_audit(current_user, "delete", "employee", employee_id, details={})
     return {"success": True}
 
@@ -190,9 +195,9 @@ async def activate_employee(
     updates: dict = {"is_active": True, "status": "ACTIVE", "updated_at": datetime.now(timezone.utc)}
     if existing.get("leaving_date"):
         updates["leaving_date"] = None
-    await employees_collection().update_one({"_id": oid}, {"$set": updates})
+    await employees_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
     await log_audit(current_user, "activate", "employee", employee_id, details={})
-    updated = await employees_collection().find_one({"_id": oid})
+    updated = await employees_collection().find_one(owned_filter(oid, laundry_id))
     return serialize(updated, SENSITIVE_FIELDS)
 
 
@@ -242,13 +247,11 @@ async def create_salary(
     if existing:
         raise ConflictError(f"Salary already recorded for {month_str}")
 
-    overtime_pay = round(_num(payload.overtime_hours) * _num(payload.overtime_rate), 2)
-    gross = round(_num(payload.basic_salary) + _num(payload.allowances) + overtime_pay, 2)
-    total_deductions = round(
-        _num(payload.epf_deduction) + _num(payload.etf_deduction) + _num(payload.loan_deduction) + _num(payload.advance_deduction),
-        2,
-    )
-    net = round(gross - total_deductions, 2)
+    overtime_pay = money(_num(payload.overtime_hours) * _num(payload.overtime_rate))
+    gross = money(_num(payload.basic_salary) + _num(payload.allowances) + overtime_pay)
+    total_deductions = money(
+        _num(payload.epf_deduction) + _num(payload.etf_deduction) + _num(payload.loan_deduction) + _num(payload.advance_deduction))
+    net = money(gross - total_deductions)
     amount_paid = payload.amount_paid if payload.amount_paid else net
 
     doc = {
@@ -256,19 +259,19 @@ async def create_salary(
         "employee_id": employee_id,
         "employee_name": decrypt_dict(emp, SENSITIVE_FIELDS).get("name"),
         "month": month_str,
-        "basic_salary": round(_num(payload.basic_salary), 2),
-        "overtime_hours": round(_num(payload.overtime_hours), 2),
-        "overtime_rate": round(_num(payload.overtime_rate), 2),
+        "basic_salary": money(_num(payload.basic_salary)),
+        "overtime_hours": money(_num(payload.overtime_hours)),
+        "overtime_rate": money(_num(payload.overtime_rate)),
         "overtime_pay": overtime_pay,
-        "allowances": round(_num(payload.allowances), 2),
+        "allowances": money(_num(payload.allowances)),
         "gross_salary": gross,
-        "epf_deduction": round(_num(payload.epf_deduction), 2),
-        "etf_deduction": round(_num(payload.etf_deduction), 2),
-        "loan_deduction": round(_num(payload.loan_deduction), 2),
-        "advance_deduction": round(_num(payload.advance_deduction), 2),
+        "epf_deduction": money(_num(payload.epf_deduction)),
+        "etf_deduction": money(_num(payload.etf_deduction)),
+        "loan_deduction": money(_num(payload.loan_deduction)),
+        "advance_deduction": money(_num(payload.advance_deduction)),
         "total_deductions": total_deductions,
         "net_salary": net,
-        "amount_paid": round(_num(amount_paid), 2),
+        "amount_paid": money(_num(amount_paid)),
         "paid": bool(payload.amount_paid and payload.amount_paid > 0),
         "paid_date": payload.paid_date.isoformat() if payload.paid_date else None,
         "notes": (payload.notes or "").strip() or None,
@@ -303,16 +306,14 @@ async def update_salary(
     # Recompute net if earnings touched
     if any(k in updates for k in ["basic_salary", "allowances", "overtime_hours", "overtime_rate", "epf_deduction", "etf_deduction", "loan_deduction", "advance_deduction", "amount_paid"]):
         base = existing
-        overtime_pay = round(_num(updates.get("overtime_hours", base.get("overtime_hours"))) * _num(updates.get("overtime_rate", base.get("overtime_rate"))), 2)
-        gross = round(_num(updates.get("basic_salary", base.get("basic_salary"))) + _num(updates.get("allowances", base.get("allowances"))) + overtime_pay, 2)
-        total_deductions = round(
+        overtime_pay = money(_num(updates.get("overtime_hours", base.get("overtime_hours"))) * _num(updates.get("overtime_rate", base.get("overtime_rate"))))
+        gross = money(_num(updates.get("basic_salary", base.get("basic_salary"))) + _num(updates.get("allowances", base.get("allowances"))) + overtime_pay)
+        total_deductions = money(
             _num(updates.get("epf_deduction", base.get("epf_deduction")))
             + _num(updates.get("etf_deduction", base.get("etf_deduction")))
             + _num(updates.get("loan_deduction", base.get("loan_deduction")))
-            + _num(updates.get("advance_deduction", base.get("advance_deduction"))),
-            2,
-        )
-        net = round(gross - total_deductions, 2)
+            + _num(updates.get("advance_deduction", base.get("advance_deduction"))))
+        net = money(gross - total_deductions)
         updates["overtime_pay"] = overtime_pay
         updates["gross_salary"] = gross
         updates["total_deductions"] = total_deductions
@@ -323,8 +324,8 @@ async def update_salary(
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
-        await salaries_collection().update_one({"_id": soid}, {"$set": updates})
-    updated = await salaries_collection().find_one({"_id": soid})
+        await salaries_collection().update_one(owned_filter(soid, laundry_id), {"$set": updates})
+    updated = await salaries_collection().find_one(owned_filter(soid, laundry_id))
     await log_audit(current_user, "update", "salary", salary_id, details={})
     return serialize(updated, SALARY_SENSITIVE)
 
@@ -369,7 +370,7 @@ async def create_attendance(
         "employee_id": employee_id,
         "date": payload.date.isoformat(),
         "status": payload.status,
-        "overtime_hours": round(payload.overtime_hours, 2),
+        "overtime_hours": money(payload.overtime_hours),
         "check_in_time": payload.check_in_time,
         "check_out_time": payload.check_out_time,
         "notes": (payload.notes or "").strip() or None,
@@ -381,7 +382,7 @@ async def create_attendance(
         {"$set": {k: v for k, v in doc.items() if k not in ("employee_id", "date", "created_at")}, "$setOnInsert": {"employee_id": employee_id, "date": doc["date"], "created_at": doc["created_at"]}},
         upsert=True,
     )
-    saved = await attendance_collection().find_one({"employee_id": employee_id, "date": doc["date"]})
+    saved = await attendance_collection().find_one(scoped_query({"employee_id": employee_id, "date": doc["date"]}, laundry_id))
     await log_audit(current_user, "upsert", "attendance", str(saved.get("_id")), details={"employee_id": employee_id, "date": doc["date"], "status": doc["status"]})
     return serialize(saved, ["notes"])
 
@@ -401,11 +402,11 @@ async def update_attendance(
 
     updates = payload.model_dump(exclude_none=True)
     if "overtime_hours" in updates:
-        updates["overtime_hours"] = round(float(updates["overtime_hours"]), 2)
+        updates["overtime_hours"] = money(float(updates["overtime_hours"]))
     if len(updates) > 0:
-        await attendance_collection().update_one({"_id": aoid}, {"$set": updates})
+        await attendance_collection().update_one(owned_filter(aoid, laundry_id), {"$set": updates})
     await log_audit(current_user, "update", "attendance", attendance_id, details={})
-    updated = await attendance_collection().find_one({"_id": aoid})
+    updated = await attendance_collection().find_one(owned_filter(aoid, laundry_id))
     return serialize(updated, ["notes"])
 
 
@@ -419,8 +420,9 @@ async def delete_attendance(
         raise HTTPException(status_code=404, detail="Attendance record not found")
     laundry_id = resolve_laundry_id(current_user)
     existing = await attendance_collection().find_one({"_id": aoid})
+    assert_same_laundry(existing, laundry_id, "Attendance record")
     if not existing:
         raise HTTPException(status_code=404, detail="Attendance record not found")
-    await attendance_collection().delete_one({"_id": aoid})
+    await attendance_collection().delete_one(owned_filter(aoid, laundry_id))
     await log_audit(current_user, "delete", "attendance", attendance_id, details={})
     return {"success": True}

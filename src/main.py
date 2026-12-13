@@ -10,7 +10,6 @@ from fastapi import FastAPI, Request
 
 from .config import settings
 from .routers import routers
-from .error_responses import NotFoundError, ForbiddenError, ConflictError, ValidationError, BadRequestError
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("laundry-management")
@@ -31,6 +30,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"MongoDB init skipped: {e}")
     yield
+    try:
+        from .router_utils import flush_pending_audits
+
+        await flush_pending_audits()
+    except Exception:
+        logger.exception("Failed to flush pending audit entries on shutdown")
 
 
 app = FastAPI(title="Laundry Management & Historical Records", version="1.0.0", lifespan=lifespan)
@@ -48,53 +53,10 @@ async def add_cache_headers(request: Request, call_next):
         response.headers["Cache-Control"] = "private, max-age=60"
     return response
 
-ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://localhost:3000",
-    "https://lovelaundry-manager.vercel.app",
-    "https://system-lovelaundry-lk.vercel.app",
-    "https://lovelaundry-shop-app.vercel.app",
-    "https://hotels-manager-amber.vercel.app",
-    "https://hotels-manager.vercel.app",
-    "https://shops-manager.vercel.app",
-    "http://localhost",
-    "http://localhost:5174",
-    "http://localhost:5175",
-    "http://localhost:5176",
-    "http://127.0.0.1:5173",
-    "http://localhost:8101",
-    "http://127.0.0.1:8101",
-    "http://localhost:8820",
-    "http://127.0.0.1:8820",
-
-    "https://system-lovelaundry-lk.vercel.app",
-    "https://public.lovelaundry.lk",
-    "https://lovelaundry-manager.vercel.app",
-    "https://lovelaundry-shop-app.vercel.app",
-    "https://hotels-manager-amber.vercel.app",
-    "https://hotels-manager.vercel.app",
-    "https://shops-manager.vercel.app",
-    "http://localhost",
-    "http://localhost:3000",
-    "http://localhost:5173",
-    "http://localhost:5174",
-    "http://localhost:5175",
-    "http://localhost:5176",
-    "http://127.0.0.1:5173",
-    "http://localhost:8101",
-    "http://127.0.0.1:8101",
-    "http://localhost:8820",
-    "http://127.0.0.1:8820",
-]
-
-# CORS origin policy. `cors_origins == ["*"]` (default) means allow any origin
-# instead of collapsing to a finite allow-list — a browser then receives a
-# reflected `Access-Control-Allow-Origin`, fixing CORS errors for any frontend.
-# An explicit `cors_origins` list still restricts to those origins (+ known apps).
-if settings.cors_origins == ["*"] or not settings.cors_origins:
-    origins = ["*"]
-else:
-    origins = list(dict.fromkeys([*ALLOWED_ORIGINS, *settings.cors_origins]))
+# CORS allowlist — single source of truth is settings.resolved_cors_origins()
+# (ALLOWED_ORIGINS env override > cors_origins setting > prod defaults; an
+# explicit "*" opts into allow-all; localhost only outside production).
+origins = settings.resolved_cors_origins()
 # Add tenant middleware FIRST; apply_security adds CORS LAST so CORS is the
 # outermost middleware and always wraps preflight + error responses.
 app.add_middleware(TenantClaimsMiddleware)
@@ -107,17 +69,27 @@ async def root():
     return {"service": "laundry-management", "status": "ok"}
 
 
+@app.get("/api/live")
+async def live():
+    """Cheap liveness probe — no I/O."""
+    return {"status": "ok"}
+
+
 @app.get("/api/health")
 async def health():
     from .database.connection_manager import ping
 
     main_ok = await ping("main")
+    rate_limiting = any(
+        getattr(m.cls, "__name__", "") == "RateLimitMiddleware"
+        for m in app.user_middleware
+    )
     return {
         "status": "ok" if main_ok else "degraded",
         "database": "main" if main_ok else "unreachable",
         "security": {
             "headers": True,
-            "rate_limiting": True,
+            "rate_limiting": rate_limiting,
         },
     }
 

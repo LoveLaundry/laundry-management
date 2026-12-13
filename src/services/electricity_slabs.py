@@ -1,4 +1,5 @@
 import math
+from ..money import money
 
 
 class ElectricitySlabError(ValueError):
@@ -95,7 +96,7 @@ def calculate_slab_cost(units: float, slabs: list, tax_rate: float) -> dict:
                 "up_to": top,
                 "rate_lkr": slab["rate_lkr"],
                 "units": round(portion, 3),
-                "charge_lkr": round(charge, 2),
+                "charge_lkr": money(charge),
             }
         )
         if not fixed_locked and total <= cap:
@@ -108,11 +109,11 @@ def calculate_slab_cost(units: float, slabs: list, tax_rate: float) -> dict:
     amount = subtotal * (1 + tax_rate)
     return {
         "units": round(total, 3),
-        "energy_lkr": round(energy, 2),
-        "fixed_charge_lkr": round(fixed, 2),
-        "subtotal_lkr": round(subtotal, 2),
+        "energy_lkr": money(energy),
+        "fixed_charge_lkr": money(fixed),
+        "subtotal_lkr": money(subtotal),
         "tax_rate": tax_rate,
-        "amount_lkr": round(amount, 2),
+        "amount_lkr": money(amount),
         "applied_slab": applied_index,
         "breakdown": breakdown,
     }

@@ -6,7 +6,6 @@ lists), and pre-tenancy documents without laundry_id read as LoveLaundry's.
 """
 import os
 import sys
-from datetime import date
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -23,7 +22,6 @@ if str(PROJECT_ROOT) not in sys.path:
 import pytest
 from mongomock_motor import AsyncMongoMockClient
 
-from src import tenancy
 from src.tenancy import (
     LOVE_LAUNDRY_ID,
     assert_same_laundry,
@@ -33,7 +31,10 @@ from src.tenancy import (
 )
 from src.routers import payments as pay_router
 from src.routers import salary as salary_router
+from src.routers import salary_attendance, salary_calc, salary_common, salary_packages, salary_slips
 from src.routers import transactions as txn_router
+
+SALARY_MODULES = (salary_common, salary_calc, salary_slips, salary_attendance, salary_packages)
 
 LAUNDRY_A = "acme"
 LAUNDRY_B = "other"
@@ -112,10 +113,12 @@ def db(monkeypatch):
 
     bind(txn_router, "transactions_collection", "customers_collection", "items_collection")
     bind(pay_router, "payments_collection", "customers_collection")
-    bind(salary_router, "salary_slips_collection")
+    for mod in SALARY_MODULES:
+        monkeypatch.setattr(mod, "salary_slips_collection", (lambda coll="salary_slips_collection": client["main"][coll]), raising=False)
     monkeypatch.setattr(txn_router, "log_audit", AsyncMock())
     monkeypatch.setattr(pay_router, "log_audit", AsyncMock())
-    monkeypatch.setattr(salary_router, "log_audit", AsyncMock())
+    for mod in SALARY_MODULES:
+        monkeypatch.setattr(mod, "log_audit", AsyncMock(), raising=False)
     return client["main"]
 
 
@@ -241,3 +244,20 @@ async def test_salary_slip_read_and_list_are_tenant_scoped(db):
     with pytest.raises(HTTPException) as err:
         await salary_router.get_salary_slip(str(foreign_id), tenant_user(LAUNDRY_A))
     assert err.value.status_code == 404
+
+
+def test_strict_mode_hides_unstamped_documents(monkeypatch):
+    """Phase 3.16: without ALLOW_LEGACY_UNSTAMPED, unstamped documents are
+    invisible to every tenant — the legacy $or fallback is gone."""
+    monkeypatch.delenv("ALLOW_LEGACY_UNSTAMPED", raising=False)
+    assert laundry_match(LOVE_LAUNDRY_ID) == {"laundry_id": LOVE_LAUNDRY_ID}
+    with pytest.raises(HTTPException) as exc:
+        assert_same_laundry({"_id": "x"}, LOVE_LAUNDRY_ID)
+    assert exc.value.status_code == 404
+    assert_same_laundry({"laundry_id": LOVE_LAUNDRY_ID}, LOVE_LAUNDRY_ID)
+
+
+def test_legacy_flag_restores_unstamped_fallback(monkeypatch):
+    monkeypatch.setenv("ALLOW_LEGACY_UNSTAMPED", "1")
+    assert "$or" in laundry_match(LOVE_LAUNDRY_ID)
+    assert_same_laundry({"_id": "x"}, LOVE_LAUNDRY_ID)

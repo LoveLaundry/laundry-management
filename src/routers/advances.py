@@ -4,10 +4,11 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Query
 
+from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query, match_stage
 from ..database.main_db import salary_advances_collection, employees_collection
-from ..models import AdvanceCreate, AdvanceUpdate, AdvanceDeduct
+from ..models import AdvanceCreate, AdvanceUpdate
 from ..router_utils import serialize, log_audit
 from ..error_responses import NotFoundError, BadRequestError, ConflictError
 
@@ -73,7 +74,9 @@ async def create_advance(
     current_user: dict = Depends(require_capability("salary:write")),
 ):
     emp_oid = _parse_oid(payload.employee_id, "employee")
+    laundry_id = resolve_laundry_id(current_user)
     emp = await employees_collection().find_one({"_id": emp_oid})
+    assert_same_laundry(emp, laundry_id, "Employee")
     if not emp:
         raise NotFoundError("Employee", payload.employee_id)
 
@@ -82,15 +85,15 @@ async def create_advance(
 
     doc = {
         "employee_id": payload.employee_id,
-        "amount": round(payload.amount, 2),
+        "amount": money(payload.amount),
         "date": payload.date.isoformat(),
         "reason": (payload.reason or "").strip() or None,
         "reference": (payload.reference or "").strip() or None,
         "total_deducted": 0.0,
-        "outstanding": round(payload.amount, 2),
+        "outstanding": money(payload.amount),
         "status": "OUTSTANDING",
         "deductions": [],
-        "laundry_id": resolve_laundry_id(current_user),
+        "laundry_id": laundry_id,
         "created_by": str(current_user.get("user_id", "")),
         "created_at": datetime.now(timezone.utc),
         "updated_at": datetime.now(timezone.utc),
@@ -122,14 +125,13 @@ async def update_advance(
     if "date" in updates and updates["date"] is not None:
         updates["date"] = updates["date"].isoformat() if hasattr(updates["date"], "isoformat") else updates["date"]
     if "amount" in updates:
-        updates["amount"] = round(float(updates["amount"]), 2)
-        original = existing.get("amount", 0)
+        updates["amount"] = money(float(updates["amount"]))
         deducted = existing.get("total_deducted", 0)
-        updates["outstanding"] = round(updates["amount"] - deducted, 2)
+        updates["outstanding"] = money(updates["amount"] - deducted)
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
-        await salary_advances_collection().update_one({"_id": oid}, {"$set": updates})
+        await salary_advances_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
     await log_audit(current_user,
         "update", "advance", advance_id, details={},
     )

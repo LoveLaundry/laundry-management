@@ -4,8 +4,9 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import payments_collection, customers_collection
 from ..models import PaymentCreate
 from ..crypto_helper import encrypt_dict, decrypt_dict
@@ -76,7 +77,7 @@ async def create_payment(
     doc = {
         "customer_id": payload.customer_id,
         "customer_name": customer_name,
-        "amount": round(payload.amount, 2),
+        "amount": money(payload.amount),
         "payment_date": payload.payment_date.isoformat(),
         "payment_method": payload.payment_method,
         "reference": (payload.reference or "").strip() or None,
@@ -105,6 +106,6 @@ async def delete_payment(
     assert_same_laundry(existing, laundry_id, "Payment")
     if not existing:
         raise HTTPException(status_code=404, detail="Payment not found")
-    await payments_collection().delete_one({"_id": oid})
+    await payments_collection().delete_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "delete", "payment", payment_id, details={})
     return {"success": True}

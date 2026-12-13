@@ -39,7 +39,7 @@ from src.tenancy import LOVE_LAUNDRY_ID, stamp_missing_laundry_ids
 MISSING_LAUNDRY_ID = {"$or": [{"laundry_id": {"$exists": False}}, {"laundry_id": None}]}
 
 # Infrastructure collections have no tenant dimension and must never be stamped.
-SKIP_COLLECTIONS: Set[str] = {"idempotency_keys"}
+SKIP_COLLECTIONS: Set[str] = {"idempotency_keys", "rate_limit_counters"}
 
 
 def select_collections(

@@ -1,16 +1,19 @@
 ﻿import csv
+import logging
 import io
 import uuid
 from datetime import date as date_type
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from bson import ObjectId
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+logger = logging.getLogger(__name__)
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 
+from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, resolve_laundry_id, scoped_query
 from ..database.main_db import (
     customers_collection,
     items_collection,
@@ -18,7 +21,7 @@ from ..database.main_db import (
     transactions_collection,
     imports_collection,
 )
-from ..crypto_helper import encrypt_dict, decrypt_dict, get_search_token
+from ..crypto_helper import encrypt_dict, get_search_token
 from ..app_time import lkt_date_str
 from ..router_utils import serialize, log_audit
 
@@ -85,7 +88,6 @@ def _parse_rows_from_file(content: bytes, filename: str) -> List[dict]:
             return rows
     else:
         try:
-            import openpyxl
             from openpyxl import load_workbook
         except ImportError:
             return rows
@@ -95,7 +97,6 @@ def _parse_rows_from_file(content: bytes, filename: str) -> List[dict]:
         if not data:
             return rows
 
-    header = [str(c or "").strip().lower() for c in data[0]]
     for line in data[1:]:
         if not any(str(c or "").strip() for c in line):
             continue
@@ -279,7 +280,6 @@ async def execute_import(
     # Group into transactions by (date, customer, invoice)
     groups: dict = {}
     order: List[str] = []
-    success = 0
     for rec in valid_rows:
         key = (rec["date"], rec["customer_name"], rec["invoice_number"])
         if key not in groups:
@@ -314,9 +314,9 @@ async def execute_import(
                 "quantity_damaged": rec["qty_damaged"],
                 "rate": rate,
                 "cost": cost,
-                "line_total": round(qty * rate, 2),
-                "line_cost": round(qty * cost, 2),
-                "line_profit": round(qty * (rate - cost), 2),
+                "line_total": money(qty * rate),
+                "line_cost": money(qty * cost),
+                "line_profit": money(qty * (rate - cost)),
                 "status": "RECEIVED",
                 "notes": rec["notes"] or None,
             })
@@ -332,10 +332,10 @@ async def execute_import(
             "import_batch_id": batch_id,
             "items": items,
             "item_ids": [it["item_id"] for it in items if it.get("item_id")],
-            "total_quantity": round(sum(_num(i["quantity_washed"]) or _num(i["quantity_received"]) for i in items), 2),
-            "total_amount": round(sum(_num(i["line_total"]) for i in items), 2),
-            "total_cost": round(sum(_num(i["line_cost"]) for i in items), 2),
-            "total_profit": round(sum(_num(i["line_profit"]) for i in items), 2),
+            "total_quantity": money(sum(_num(i["quantity_washed"]) or _num(i["quantity_received"]) for i in items)),
+            "total_amount": money(sum(_num(i["line_total"]) for i in items)),
+            "total_cost": money(sum(_num(i["line_cost"]) for i in items)),
+            "total_profit": money(sum(_num(i["line_profit"]) for i in items)),
             "notes": None,
             "created_at": now,
             "updated_at": now,
@@ -382,7 +382,7 @@ async def execute_import(
                 try:
                     await _recompute_item_stats(str(item_doc["_id"]))
                 except Exception:
-                    pass
+                    logger.warning("non-fatal error suppressed", exc_info=True)
 
     return {
         "total_rows": len(validated),

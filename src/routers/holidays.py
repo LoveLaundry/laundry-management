@@ -93,7 +93,7 @@ async def update_holiday(
             raise ConflictError(f"A holiday already exists on {updates['date']}")
 
     if len(updates) > 0:
-        await holidays_collection().update_one({"_id": oid}, {"$set": updates})
+        await holidays_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
     await log_audit(current_user,
         "update", "holiday", holiday_id, details={},
     )
@@ -109,9 +109,10 @@ async def delete_holiday(
     laundry_id = resolve_laundry_id(current_user)
     oid = _parse_oid(holiday_id, "holiday")
     existing = await holidays_collection().find_one({"_id": oid})
+    assert_same_laundry(existing, laundry_id, "Holiday")
     if not existing:
         raise NotFoundError("Holiday", holiday_id)
-    await holidays_collection().delete_one({"_id": oid})
+    await holidays_collection().delete_one(owned_filter(oid, laundry_id))
     await log_audit(current_user,
         "delete", "holiday", holiday_id, details={},
     )

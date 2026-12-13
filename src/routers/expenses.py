@@ -4,8 +4,9 @@ from typing import Optional
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from ..money import money
 from ..auth_helper import require_capability
-from ..tenancy import assert_same_laundry, laundry_match, owned_filter, resolve_laundry_id, scoped_query, match_stage
+from ..tenancy import assert_same_laundry, owned_filter, resolve_laundry_id, scoped_query
 from ..database.main_db import (
     expenses_collection,
     expense_categories_collection,
@@ -16,7 +17,6 @@ from ..models import (
     ExpenseCreate,
     ExpenseUpdate,
     ExpenseCategoryCreate,
-    ExpenseCategoryUpdate,
     ExpenseTemplateCreate,
 )
 from ..crypto_helper import encrypt_dict, decrypt_dict, encrypt_fields_for_update
@@ -93,7 +93,7 @@ async def delete_expense_category(
     assert_same_laundry(existing, laundry_id, "Category")
     if not existing:
         raise HTTPException(status_code=404, detail="Category not found")
-    await expense_categories_collection().update_one({"_id": oid}, {"$set": {"is_active": False, "updated_at": datetime.now(timezone.utc)}})
+    await expense_categories_collection().update_one(owned_filter(oid, laundry_id), {"$set": {"is_active": False, "updated_at": datetime.now(timezone.utc)}})
     await log_audit(current_user, "delete", "expense_category", category_id, details={})
     return {"success": True}
 
@@ -130,7 +130,7 @@ async def expenses_summary(
             )
             if cat_doc:
                 name = decrypt_dict(cat_doc, CAT_SENSITIVE).get("name") or name
-        result.append({"category": name, "total": round(entry["total"], 2), "count": entry["count"]})
+        result.append({"category": name, "total": money(entry["total"]), "count": entry["count"]})
     result.sort(key=lambda x: x["total"], reverse=True)
     return result
 
@@ -200,7 +200,7 @@ async def create_expense(
         "date": payload.date.isoformat(),
         "category_id": payload.category_id,
         "category_name": category_name,
-        "amount": round(payload.amount, 2),
+        "amount": money(payload.amount),
         "description": (payload.description or "").strip() or None,
         "reference": (payload.reference or "").strip() or None,
         "payment_method": payload.payment_method,
@@ -214,8 +214,8 @@ async def create_expense(
         "taken_by_employee_id": taken_by_employee_id,
         "taken_by_employee_name": taken_by_employee_name,
         "fuel_type": (payload.fuel_type or "").strip() or None,
-        "fuel_quantity": round(float(payload.fuel_quantity), 2) if payload.fuel_quantity is not None else None,
-        "fuel_unit_price": round(float(payload.fuel_unit_price), 2) if payload.fuel_unit_price is not None else None,
+        "fuel_quantity": money(float(payload.fuel_quantity)) if payload.fuel_quantity is not None else None,
+        "fuel_unit_price": money(float(payload.fuel_unit_price)) if payload.fuel_unit_price is not None else None,
         "vehicle": (payload.vehicle or "").strip() or None,
         "created_at": datetime.now(timezone.utc),
         "updated_at": datetime.now(timezone.utc),
@@ -275,7 +275,7 @@ async def create_expense_template(
         "category_id": payload.category_id,
         "category_name": category_name,
         "description": (payload.description or "").strip() or None,
-        "default_amount": round(float(payload.default_amount or 0), 2),
+        "default_amount": money(float(payload.default_amount or 0)),
         "payment_method": payload.payment_method,
         "usage_count": 0,
         "is_active": True,
@@ -333,7 +333,7 @@ async def update_expense(
         elif key == "category_name":
             continue
         elif key == "amount" and val is not None:
-            updates["amount"] = round(float(val), 2)
+            updates["amount"] = money(float(val))
         else:
             updates[key] = val
     if payload.category_name and payload.category_id:
@@ -349,8 +349,8 @@ async def update_expense(
     updates["updated_at"] = datetime.now(timezone.utc)
 
     if len(updates) > 1:
-        await expenses_collection().update_one({"_id": oid}, {"$set": updates})
-    updated = await expenses_collection().find_one({"_id": oid})
+        await expenses_collection().update_one(owned_filter(oid, laundry_id), {"$set": updates})
+    updated = await expenses_collection().find_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "update", "expense", expense_id, details={})
     return serialize(updated, SENSITIVE_FIELDS)
 
@@ -368,6 +368,6 @@ async def delete_expense(
     assert_same_laundry(existing, laundry_id, "Expense")
     if not existing:
         raise HTTPException(status_code=404, detail="Expense not found")
-    await expenses_collection().delete_one({"_id": oid})
+    await expenses_collection().delete_one(owned_filter(oid, laundry_id))
     await log_audit(current_user, "delete", "expense", expense_id, details={})
     return {"success": True}

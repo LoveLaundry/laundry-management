@@ -8,8 +8,11 @@ expense or an attendance bulk-day run).
 
 Keys are namespaced per user so two admins can never collide.
 """
+import logging
 from datetime import datetime, timezone
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 from fastapi import HTTPException, Request
 
@@ -49,4 +52,4 @@ async def mark_processed(request: Request, user_id: str, operation: str, entity_
             }
         )
     except Exception:
-        pass
+        logger.warning("non-fatal error suppressed", exc_info=True)
