@@ -59,6 +59,7 @@ async def test_holiday_index_migrates_to_tenant_scope_and_keeps_date_lookup(monk
         "imports_collection",
         "audit_logs_collection",
         "saved_reports_collection",
+        "rate_limit_counters_collection",
     )
     for name in other_collections:
         monkeypatch.setattr(main_db, name, lambda: FakeCollection())
